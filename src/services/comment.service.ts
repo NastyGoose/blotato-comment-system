@@ -36,6 +36,23 @@ export interface ReplyToCommentOptions {
   tenantId: string;
 }
 
+/**
+ * Minimal structural subset of pino's own call signature (`obj, msg`) — kept
+ * local so the service never imports Fastify/pino directly (root `CLAUDE.md`
+ * layering); the real `app.log` (TASK-9) satisfies this without adapting.
+ */
+export interface Logger {
+  info(fields: Record<string, unknown>, msg: string): void;
+  warn(fields: Record<string, unknown>, msg: string): void;
+  error(fields: Record<string, unknown>, msg: string): void;
+}
+
+const noopLogger: Logger = {
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+};
+
 export interface CommentServiceDeps {
   repository: CommentRepository;
   /** Defaults to the real registry; tests override with `FakePlatformAdapter`. */
@@ -43,6 +60,8 @@ export interface CommentServiceDeps {
   /** Injectable clock for deterministic idempotency-window tests. */
   now?: () => Date;
   replyDedupeWindowMs?: number;
+  /** Defaults to a no-op — tests and callers that don't care about logs never need to supply one. */
+  logger?: Logger;
 }
 
 export interface CommentService {
@@ -146,6 +165,7 @@ export function createCommentService(deps: CommentServiceDeps): CommentService {
     deps.resolvePlatformAdapter ?? getPlatformAdapter;
   const now = deps.now ?? (() => new Date());
   const dedupeWindowMs = deps.replyDedupeWindowMs ?? REPLY_DEDUPE_WINDOW_MS;
+  const logger = deps.logger ?? noopLogger;
 
   async function getCommentsForPost(
     postId: string,
@@ -162,17 +182,29 @@ export function createCommentService(deps: CommentServiceDeps): CommentService {
 
     const adapter = resolvePlatformAdapter(post.platform);
     if (adapter.capabilities.getComments) {
-      const fetched = await adapter.getComments(
-        post.platformPostId,
-        post.accountId,
-      );
-      await syncComments(
-        repository,
-        post.id,
-        post.accountId,
-        post.platform,
-        fetched,
-      );
+      try {
+        const fetched = await adapter.getComments(
+          post.platformPostId,
+          post.accountId,
+        );
+        await syncComments(
+          repository,
+          post.id,
+          post.accountId,
+          post.platform,
+          fetched,
+        );
+        logger.info(
+          { postId: post.id, platform: post.platform, synced: fetched.length },
+          'comment sync succeeded',
+        );
+      } catch (error) {
+        logger.error(
+          { postId: post.id, platform: post.platform, err: error },
+          'comment sync failed',
+        );
+        throw error;
+      }
     }
 
     const records = await repository.listCommentsForPost(post.id, {
@@ -219,6 +251,15 @@ export function createCommentService(deps: CommentServiceDeps): CommentService {
       since,
     });
     if (existing) {
+      logger.info(
+        {
+          commentId: existing.id,
+          parentCommentId: target.id,
+          accountId: target.accountId,
+          platform: target.platform,
+        },
+        'reply dedupe hit',
+      );
       return toComment(existing);
     }
 
@@ -237,8 +278,25 @@ export function createCommentService(deps: CommentServiceDeps): CommentService {
         target.externalId,
         text,
       );
+      logger.info(
+        {
+          commentId: pending.id,
+          parentCommentId: target.id,
+          platform: target.platform,
+        },
+        'reply posted',
+      );
     } catch (error) {
       await repository.markReplyFailed(pending.id);
+      logger.error(
+        {
+          commentId: pending.id,
+          parentCommentId: target.id,
+          platform: target.platform,
+          err: error,
+        },
+        'reply failed',
+      );
       throw error;
     }
 
