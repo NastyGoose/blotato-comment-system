@@ -1,7 +1,7 @@
 ---
 id: TASK-1
 title: Scaffold the workspace and toolchain (pnpm, Fastify, TS, Biome, vitest)
-status: backlog
+status: done
 priority: high
 depends_on: []
 parent: null
@@ -31,3 +31,11 @@ scoped deliverable, not the full `.claude/` multi-clone/CI machinery (see `docs/
 - Blotato runs Supabase (managed Postgres) — write plain SQL / portable migrations, not Supabase-specific
   APIs, so the schema stands alone.
 - Optional but nice: `git init` so the kit's roadmap tooling becomes usable and the repo is submission-ready.
+
+## Result
+
+Scaffolded with pnpm + TypeScript (strict) + Fastify 5 + vitest + Biome. Layout: `src/{routes,services,
+platforms,db,domain,config}` per the `development` skill. `db/pool.ts` wraps `pg` directly (no ORM).
+`domain/errors.ts` holds the error taxonomy referenced by later tasks; `platforms/adapter.ts` defines the
+`PlatformAdapter` interface for TASK-4. Routes/service files are stubs with `TODO(TASK-N)` markers.
+`pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm build` all pass clean.

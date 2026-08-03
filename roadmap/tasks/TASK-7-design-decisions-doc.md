@@ -1,7 +1,7 @@
 ---
 id: TASK-7
 title: Write the design-decisions doc and AI-usage note
-status: backlog
+status: done
 priority: medium
 depends_on: [TASK-3, TASK-4, TASK-5, TASK-6]
 parent: null
@@ -35,3 +35,16 @@ Explain, with the alternative we rejected and why, at least:
 
 - Reuse the ADR framing from `.claude/` (`docs/decisions/`) and the `pr-description` skill's structure.
 - Keep it decision-dense, not a tutorial — the reviewer wants the "why", concisely.
+
+## Result
+
+Delivered `docs/design-decisions.md`: one section per required topic (cache-in-DB vs. live passthrough,
+normalized schema vs. JSON blob, adapter/registry boundary, reply lifecycle + idempotency, threading model,
+REST shape, what's next, AI-usage note), each citing the relevant ADR(s) rather than re-deriving them —
+synthesis, not new decisions, so no new ADR was needed for this task itself. Corrected one accuracy issue in
+the subagent's first draft of the AI-usage note before closing: it overstated human involvement, implying
+each wave's judgment calls were individually confirmed by the human; in fact the human only paced the waves
+("start wave 1," "continue to wave 4 when TASK-4 finishes") and every reconciliation inside a wave was an
+autonomous AI call, verified (not pre-approved) by the orchestrator and recorded for after-the-fact review —
+corrected to state this plainly, since overclaiming oversight in an AI-usage disclosure would undercut the
+point of writing one.

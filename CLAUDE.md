@@ -59,7 +59,7 @@ TASK-1 scaffold → TASK-2 assumptions → TASK-3 schema → TASK-4 platform ada
 
 ## Project skills (load on demand via the Skill tool)
 
-Four task-shaped skills tailored to this take-home live under `.claude/skills/`. They reuse the kit's
+Five task-shaped skills tailored to this take-home live under `.claude/skills/`. They reuse the kit's
 generic skills (`docs`, `test-authoring`, `dev-stack`, `pr-description`, `code-reviewer`) for mechanics
 rather than duplicating them:
 
@@ -68,6 +68,8 @@ rather than duplicating them:
 - **`documentation`** — the graded written deliverables (assumptions, schema, API, design-decisions, README).
 - **`development`** — implementing the TypeScript (routes · service · adapters · repository) within the layering.
 - **`testing`** — the TDD zones (service + schema contracts) and the fake-adapter strategy.
+- **`wave-execution`** — running `roadmap/tasks` in dependency waves via parallel subagents, with a
+  mandatory documentation gate after each wave before the next opens.
 
 ## The `.claude/` kit
 

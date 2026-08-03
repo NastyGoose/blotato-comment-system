@@ -1,7 +1,7 @@
 ---
 id: TASK-2
 title: Write the assumptions and scope document
-status: backlog
+status: done
 priority: high
 depends_on: []
 parent: null
@@ -36,3 +36,12 @@ Document explicit positions on at least:
 - Anchor to real Blotato API conventions in `docs/research/blotato-and-role.md` (nested resources,
   `accountId`-centric model, `/v2` prefix, `blotato-api-key`).
 - 9 platforms today, "more in future" — the assumption doc should make extensibility a first-class stance.
+
+## Result
+
+Wrote `docs/assumptions.md` covering all six required positions plus an extensibility stance. Aligned with the
+`Comment`/`PlatformAdapter` shapes already scaffolded in TASK-1 (`src/domain/types.ts`,
+`src/platforms/adapter.ts`): self-referencing `parentCommentId` for threading, cache-in-DB sync model,
+synchronous-but-idempotent replies keyed on `(accountId, parentCommentId, text)`, `externalId` + `metadata` for
+platform-native preservation, 404-on-cross-tenant-access, and a closed `Platform` union (code-change, not
+config-change, extensibility) as the deliberate trade-off for this scope.
