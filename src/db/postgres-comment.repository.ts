@@ -45,6 +45,16 @@ const COMMENT_COLUMNS = `
   reply_status, deleted_at
 `;
 
+/**
+ * `COMMENT_COLUMNS`, `c.`-qualified — `comments` and `social_accounts` share
+ * four column names (`id`, `platform`, `created_at`, `deleted_at`), so a query
+ * that joins both must qualify every one of them or Postgres rejects the
+ * select list as ambiguous (42702).
+ */
+const QUALIFIED_COMMENT_COLUMNS = COMMENT_COLUMNS.split(',')
+  .map((column) => `c.${column.trim()}`)
+  .join(', ');
+
 function toCommentRecord(row: CommentRow): CommentRecord {
   return {
     id: row.id,
@@ -100,7 +110,7 @@ export function createPostgresCommentRepository(
 
     async findCommentForTenant(commentId, tenantId) {
       const result = await db.query<CommentRow>(
-        `select ${COMMENT_COLUMNS}
+        `select ${QUALIFIED_COMMENT_COLUMNS}
          from comments c
          join social_accounts a on a.id = c.account_id
          where c.id = $1 and a.tenant_id = $2

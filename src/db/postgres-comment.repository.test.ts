@@ -221,4 +221,100 @@ describe('createPostgresCommentRepository', () => {
     const updatedChild = listed.find((c) => c.id === child.id);
     expect(updatedChild?.parentCommentId).toBe(parent.id);
   });
+
+  describe('findCommentForTenant', () => {
+    /**
+     * Regression coverage for the join with `social_accounts` (`comments c
+     * join social_accounts a`): both tables share `id`, `platform`,
+     * `created_at`, and `deleted_at`, so a select list built from unqualified
+     * column names is rejected by real Postgres as ambiguous (42702) even
+     * though PGlite's schema round-trips fine either way — these tests exist
+     * to run this exact query, not just to check its output shape.
+     */
+    it('should find a comment scoped to its tenant', async () => {
+      const { tenantId, accountId, postId } = await seedAccountAndPost();
+      const repository = createPostgresCommentRepository(db);
+      const comment = await repository.upsertPlatformComment({
+        postId,
+        accountId,
+        platform: 'x',
+        externalId: 'native-1',
+        authorName: 'Alice',
+        text: 'hello',
+        platformCreatedAt: '2026-01-01T00:00:00.000Z',
+        metadata: {},
+      });
+
+      const found = await repository.findCommentForTenant(comment.id, tenantId);
+      expect(found?.id).toBe(comment.id);
+    });
+
+    it('should return null for a comment scoped to a different tenant', async () => {
+      const { accountId, postId } = await seedAccountAndPost();
+      const repository = createPostgresCommentRepository(db);
+      const comment = await repository.upsertPlatformComment({
+        postId,
+        accountId,
+        platform: 'x',
+        externalId: 'native-1',
+        authorName: 'Alice',
+        text: 'hello',
+        platformCreatedAt: '2026-01-01T00:00:00.000Z',
+        metadata: {},
+      });
+
+      const found = await repository.findCommentForTenant(
+        comment.id,
+        '22222222-2222-2222-2222-222222222222',
+      );
+      expect(found).toBeNull();
+    });
+
+    it('should return null for a soft-deleted comment', async () => {
+      const { tenantId, accountId, postId } = await seedAccountAndPost();
+      const repository = createPostgresCommentRepository(db);
+      const comment = await repository.upsertPlatformComment({
+        postId,
+        accountId,
+        platform: 'x',
+        externalId: 'native-1',
+        authorName: 'Alice',
+        text: 'hello',
+        platformCreatedAt: '2026-01-01T00:00:00.000Z',
+        metadata: {},
+      });
+      await db.query('update comments set deleted_at = now() where id = $1', [
+        comment.id,
+      ]);
+
+      const found = await repository.findCommentForTenant(comment.id, tenantId);
+      expect(found).toBeNull();
+    });
+
+    it('should return null for a reply with reply_status = failed', async () => {
+      const { tenantId, accountId, postId } = await seedAccountAndPost();
+      const repository = createPostgresCommentRepository(db);
+      const parent = await repository.upsertPlatformComment({
+        postId,
+        accountId,
+        platform: 'x',
+        externalId: 'native-parent',
+        authorName: 'Alice',
+        text: 'root comment',
+        platformCreatedAt: '2026-01-01T00:00:00.000Z',
+        metadata: {},
+      });
+      const pending = await repository.insertPendingReply({
+        postId,
+        accountId,
+        platform: 'x',
+        parentCommentId: parent.id,
+        text: 'failed reply',
+      });
+      await repository.markReplyFailed(pending.id);
+
+      const found = await repository.findCommentForTenant(pending.id, tenantId);
+      expect(found).toBeNull();
+    });
+  });
 });
