@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Env / secrets — commit .env.example only
+.env
+.env.*
+!.env.example
+
+# Logs / OS / editor
+*.log
+.DS_Store
+.idea/
+.vscode/
+
+# Kit runtime state (regenerated) — per .claude/README.md
+.claude/local/
+.claude/settings.local.json
