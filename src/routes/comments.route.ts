@@ -35,7 +35,78 @@ interface ReplyBody {
   text: string;
 }
 
+/**
+ * Mirrors `serializeComment`'s output exactly — this is a `response` schema,
+ * so Fastify serializes through it (fast-json-stringify); a field missing
+ * here is silently dropped from every actual response, not just the docs.
+ */
+const commentResponseSchema = {
+  type: 'object',
+  required: [
+    'id',
+    'postId',
+    'accountId',
+    'platform',
+    'parentCommentId',
+    'authorName',
+    'text',
+    'createdAt',
+    'externalId',
+    'metadata',
+  ],
+  properties: {
+    id: { type: 'string' },
+    postId: { type: 'string' },
+    accountId: { type: 'string' },
+    platform: {
+      type: 'string',
+      enum: [
+        'instagram',
+        'tiktok',
+        'linkedin',
+        'facebook',
+        'x',
+        'threads',
+        'bluesky',
+        'pinterest',
+        'youtube',
+      ],
+    },
+    parentCommentId: { type: ['string', 'null'] },
+    authorName: { type: 'string' },
+    text: { type: 'string' },
+    createdAt: { type: 'string' },
+    externalId: { type: 'string' },
+    metadata: { type: 'object', additionalProperties: true },
+  },
+} as const;
+
+/** Shared error envelope — see `error-response.ts` and `docs/api.md` "Errors". */
+const errorResponseSchema = {
+  type: 'object',
+  required: ['error'],
+  properties: {
+    error: {
+      type: 'object',
+      required: ['code', 'message'],
+      properties: {
+        code: {
+          type: 'string',
+          description:
+            'unauthorized | not_found | validation_error | unsupported_operation | rate_limited | upstream_error | internal_error',
+        },
+        message: { type: 'string' },
+      },
+    },
+  },
+} as const;
+
 const listCommentsSchema = {
+  tags: ['comments'],
+  summary: 'List comments for a published post',
+  description:
+    'Runs an on-demand sync against the post platform before reading (see `docs/api.md`); the caller only observes a paginated DB read.',
+  security: [{ apiKey: [] }],
   params: {
     type: 'object',
     required: ['postId'],
@@ -51,9 +122,37 @@ const listCommentsSchema = {
       offset: { type: 'integer', minimum: 0 },
     },
   },
+  response: {
+    200: {
+      type: 'object',
+      required: ['comments', 'pagination'],
+      properties: {
+        comments: { type: 'array', items: commentResponseSchema },
+        pagination: {
+          type: 'object',
+          required: ['limit', 'offset', 'count'],
+          properties: {
+            limit: { type: 'integer' },
+            offset: { type: 'integer' },
+            count: { type: 'integer' },
+          },
+        },
+      },
+    },
+    401: errorResponseSchema,
+    404: errorResponseSchema,
+    422: errorResponseSchema,
+    502: errorResponseSchema,
+    503: errorResponseSchema,
+  },
 } as const;
 
 const replySchema = {
+  tags: ['comments'],
+  summary: 'Reply to an existing comment',
+  description:
+    'Posts synchronously to the platform within the request and returns the resulting comment. An identical retry within the dedupe window returns the same 201 and body (see ADR 0008) — there is no 409.',
+  security: [{ apiKey: [] }],
   params: {
     type: 'object',
     required: ['commentId'],
@@ -68,6 +167,18 @@ const replySchema = {
     properties: {
       text: { type: 'string', minLength: 1 },
     },
+  },
+  response: {
+    201: {
+      type: 'object',
+      required: ['reply'],
+      properties: { reply: commentResponseSchema },
+    },
+    401: errorResponseSchema,
+    404: errorResponseSchema,
+    422: errorResponseSchema,
+    502: errorResponseSchema,
+    503: errorResponseSchema,
   },
 } as const;
 

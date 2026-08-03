@@ -8,6 +8,16 @@ error mapping lives in [`src/routes/error-response.ts`](../src/routes/error-resp
 positions already taken in [`docs/assumptions.md`](assumptions.md) and [`docs/schema.md`](schema.md) — this
 document does not re-litigate those, only exposes them over HTTP.
 
+**This doc vs. Swagger.** Running the server in dev also serves an interactive Swagger UI at **`/docs`**
+(raw OpenAPI JSON at `/docs/json`), generated straight from the Fastify JSON schemas in `comments.route.ts` — no
+hand-maintained spec file to drift from the real routes. Split of authority: **this document** is authoritative
+for *reasoning* — the auth/tenancy model, the error-status rationale, worked request/response examples, and the
+endpoint considered-but-not-built; **Swagger** is authoritative for the *exact*, always-current request/response
+JSON Schema shapes (including the full per-status-code error envelopes), because it's generated from the same
+schema objects Fastify validates and serializes against, so it can't drift the way hand-copied examples can.
+`/docs` is dev-only — see the comment above its registration in `src/index.ts` for why (it isn't behind the
+`blotato-api-key` preHandler, so it publishes the schema/error taxonomy to anyone who can reach the host).
+
 ## Conventions
 
 - **Base path:** `/v2`, matching the real Blotato surface.
