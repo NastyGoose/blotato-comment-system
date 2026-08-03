@@ -1,6 +1,10 @@
 # ADR 0005 — Soft-delete via `deleted_at` on all three tables; nothing hard-deleted by the application
 
-**Status:** accepted
+**Status:** accepted — implementation gap noted 2026-08-03 (TASK-12 review): the sync-driven deletion
+behavior this ADR describes (a native id no longer seen upstream gets `deleted_at = now()` on re-sync) was
+never implemented in `syncComments`; tracked as `roadmap/tasks/TASK-17-implement-sync-detected-soft-delete.md`.
+The decision itself (soft-delete over hard-delete) still stands.
+
 **Date:** 2026-08-03
 **Task:** TASK-3 (database schema)
 

@@ -21,6 +21,12 @@ script's remote-tag compare-and-swap and task-clone assumptions are exactly the 
 | [0007](0007-on-demand-sync-inside-get.md) | On-demand sync as an internal step inside `getCommentsForPost` | TASK-5 |
 | [0008](0008-reply-idempotency-window.md) | Reply idempotency: fixed dedupe window, not concurrency-safe by design | TASK-5 |
 | [0009](0009-rest-shape-tenant-resolution-and-error-taxonomy.md) | REST shape: single-tenant resolution, error status taxonomy, no 409, no replies-thread endpoint | TASK-6 |
+| [0010](0010-observability-logging-approach.md) | Observability: explicit pino config, redaction, request-id, injected `Logger` port | TASK-9 |
+| [0011](0011-docker-compose-postgres-only.md) | Docker Compose provides Postgres only; the app stays uncontainerized | TASK-13 |
+| [0012](0012-swagger-dev-only-exposure.md) | Swagger UI/spec registered dev-only, not gated behind `blotato-api-key` | TASK-10 |
+| [0013](0013-e2e-tier-bootstrap-and-port-isolation.md) | E2E tier: spawn the real process, isolate the port, encode a found bug rather than mask it | TASK-11 |
+| [0014](0014-husky-hooks-scope-and-fail-fast.md) | Husky hooks: repo-wide (no `lint-staged`), and `set -e` to fail fast | TASK-14 |
+| [0015](0015-ci-pipeline-e2e-non-blocking.md) | CI: a blocking base gate, a non-blocking e2e job, `format:check` over `format` | TASK-15 |
 
 ## Adding an ADR
 

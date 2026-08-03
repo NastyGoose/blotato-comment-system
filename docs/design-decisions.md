@@ -216,6 +216,24 @@ In priority order, the concrete gaps this submission names rather than hides:
 - **The `GET /v2/comments/:commentId/replies` endpoint** (§6) — revisit if client-side filtering of a large
   post's comment list becomes a real cost.
 
+## 8. A fourth test tier: real HTTP end-to-end
+
+**Context.** Three tiers already existed: unit (fakes), PGlite-backed schema/repository integration, and
+Fastify `app.inject()` route integration. None of them binds a real port, boots the real `src/index.ts`
+entrypoint as its own process, or talks to a real Postgres over a real network connection — `app.inject()`
+dispatches straight into the router in-process, and every DB-touching test uses PGlite (a real engine,
+embedded, no network hop).
+
+**Decision.** Added Playwright in `request`-only (API-testing) mode, a new `pnpm test:e2e` script kept
+deliberately out of the default gate (`pnpm test` stays fast/external-service-free), spawning the real
+`src/index.ts` as its own OS process (`PORT=0`, real env vars) against TASK-13's Docker Compose Postgres — full
+rationale, the port-5432 conflict workaround, and the real bug this tier caught on its first run in
+[`docs/e2e-testing.md`](e2e-testing.md).
+
+**Rejected alternative: importing `main()`'s logic into the test process instead of spawning it.** Would still
+exercise real port binding and real SQL, but not a genuinely separate process re-running `loadEnv()` against
+its own environment — spawning is the more literal "does the actual thing boot" proof.
+
 ## AI-usage note
 
 This entire project — code, tests, schema, migrations, and every doc including this one — was built using
@@ -262,3 +280,13 @@ on) was made autonomously by the AI — the subagent decided, the orchestrator v
 the decision itself, and both were recorded (ADRs, task `## Result` sections) for after-the-fact human review
 rather than checked in advance. The human is the one reviewing this record now and submitting the
 deliverable — the review is real, but it happens here, not as a gate during execution.
+
+**Past TASK-7 (kept current, not rewritten):** the same dispatch/verify/record loop continued unchanged
+through `TASK-9`–`TASK-16` (structured logging, Swagger/OpenAPI, Docker Compose, the Playwright e2e tier,
+Husky hooks, CI, and — as its own `origin: followup` task rather than a silent fix — the ambiguous-column bug
+TASK-11's e2e tier caught on first contact with real Postgres). `docs/decisions/` now holds 15 ADRs, indexed
+in `docs/decisions/README.md`; the count above ("all 9 ADRs") is accurate only as of this document's original
+`TASK-7` writing. `TASK-12` (this document's own closing review pass) applied the same loop again — a fresh,
+skeptical read of the whole system rather than trusting any prior task's self-report — and is recorded in
+`docs/review-notes.md`, including three new followups (`TASK-17`, `TASK-18`, `TASK-19`) it found and did not
+silently fix.

@@ -1,6 +1,13 @@
 # ADR 0003 — Reply lifecycle: reconciling `pending → posted | failed` with a synchronous reply
 
-**Status:** accepted
+**Status:** accepted — visibility gap noted 2026-08-03 (TASK-12 review): "no client-facing API surface
+exposes `pending` as a status" is true for the `reply_status` field itself (never serialized), but
+`listCommentsForPost`'s filter (`reply_status <> 'failed'`) does not exclude `pending` rows from the listing
+— a `GET` landing between `insertPendingReply` and `markReplyPosted`/`markReplyFailed` can return the
+in-flight row with placeholder/blank fields. Tracked as
+`roadmap/tasks/TASK-18-exclude-pending-replies-from-comment-listing.md`. The lifecycle/idempotency design
+itself still stands.
+
 **Date:** 2026-08-03
 **Task:** TASK-3 (database schema)
 
