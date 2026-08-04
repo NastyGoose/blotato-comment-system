@@ -3,12 +3,7 @@ export interface Env {
   port: number;
   databaseUrl: string;
   blotatoApiKey: string;
-  /**
-   * The single tenant this deployment's `blotato-api-key` resolves to. There
-   * is no multi-tenant lookup in this scope (see `docs/assumptions.md` "Auth
-   * / tenancy") — real Blotato is assumed to resolve a tenant from the key
-   * elsewhere; here one key maps to exactly one configured tenant.
-   */
+  /** The single tenant this deployment's api key resolves to — no multi-tenant lookup in scope (assumptions "Auth / tenancy"). */
   tenantId: string;
 }
 

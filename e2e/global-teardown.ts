@@ -3,13 +3,9 @@ import { readFile, rm } from 'node:fs/promises';
 import { type E2EState, REPO_ROOT, STATE_FILE_PATH } from './shared.js';
 
 /**
- * Tears down both the spawned app process and the disposable Postgres
- * container this run started (`pgStartedByThisRun` — always `true` today,
- * kept as a field rather than a bare stop-always call in case a future run
- * mode reuses an already-running instance). The container was started
- * `--rm`, so stopping it is enough for Docker to remove it; nothing here
- * touches the persistent dev `blotato-postgres` service or the unrelated
- * `payments-be-db-1` container.
+ * Tears down the spawned app process and the (`--rm`) Postgres container this run started;
+ * `pgStartedByThisRun` is a field, not a bare call, for a future run mode that reuses an
+ * already-running instance.
  */
 export default async function globalTeardown(): Promise<void> {
   let state: E2EState;

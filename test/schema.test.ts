@@ -4,14 +4,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 /**
- * Schema-contract tests for migrations/0001_init.sql.
- *
- * Runs the real migration against an embedded (in-process, no network, no
- * external service) Postgres engine — this proves the actual DDL, not a
- * hand-rolled approximation of it. Per the `testing` skill's "no live DB
- * required for unit tier" rule, this intentionally avoids a real standalone
- * Postgres server: PGlite is a WASM-embedded Postgres that starts and tears
- * down in-process per test, same as an in-memory fixture would.
+ * Schema-contract tests for migrations/0001_init.sql — runs the real migration against PGlite
+ * (embedded, in-process Postgres), proving actual DDL, not a hand-rolled approximation.
  */
 
 const migrationPath = fileURLToPath(

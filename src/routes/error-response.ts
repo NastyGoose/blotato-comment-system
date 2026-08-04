@@ -29,11 +29,8 @@ interface MappedError {
 }
 
 /**
- * Status mapping (see `docs/api.md` "Errors" for the full reconciliation):
- * `RateLimitedError` -> 503 (retry later, our side has nothing wrong with it),
- * `UpstreamPlatformError` -> 502 (the platform itself misbehaved). `409` is
- * not used anywhere — reply idempotency silently returns 200/201 on a
- * deduped retry (ADR 0008), so there is no conflict case left to signal.
+ * `RateLimitedError` -> 503, `UpstreamPlatformError` -> 502 (see `docs/api.md` "Errors"). No `409` —
+ * a deduped reply retry silently returns 200/201 (ADR 0008).
  */
 function mapDomainError(error: Error): MappedError {
   if (error instanceof UnauthorizedError) {
@@ -74,10 +71,8 @@ function isFastifySchemaValidationError(
 }
 
 /**
- * Single place every route error funnels through — no per-route try/catch.
- * Registered once on the app instance (`src/index.ts`), so it also catches a
- * Fastify-level JSON-schema validation failure and folds it into the same
- * `422` envelope as a domain `ValidationError`.
+ * Single place every route error funnels through — also catches a Fastify JSON-schema validation failure
+ * and folds it into the same 422 envelope as a domain `ValidationError`.
  */
 export function registerErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler(

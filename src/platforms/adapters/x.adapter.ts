@@ -6,11 +6,8 @@ import type {
 } from '../adapter.js';
 
 /**
- * X's native shape (stubbed): a "post" is a root tweet; a "comment" is any
- * reply tweet in that root's conversation, threaded by chaining
- * `inReplyToTweetId` — X supports arbitrarily deep reply chains (unlike
- * YouTube's effectively-one-level nesting; see `youtube.adapter.ts`), so a
- * reply's parent can itself be a reply.
+ * X (stubbed): a comment is any reply tweet in the root's conversation, chained via `inReplyToTweetId` —
+ * X supports arbitrarily deep reply nesting, unlike YouTube's one level (see `youtube.adapter.ts`).
  */
 interface XNativeTweet {
   id: string;
@@ -61,8 +58,6 @@ function seedTweets(): Record<string, XNativeTweet> {
       authorId: 'user-3',
       authorUsername: 'bob',
       authorName: 'Bob',
-      // Deep threading: this reply's parent is itself a reply, not the root
-      // tweet — X's flat reply-chain model, unlike YouTube's one-level nesting.
       createdAt: '2026-07-01T12:10:00.000Z',
       inReplyToTweetId: 'tweet-reply-1',
       publicMetrics: { likeCount: 1, replyCount: 0, retweetCount: 0 },
@@ -98,19 +93,9 @@ const capabilities: Readonly<Record<AdapterOperation, boolean>> = {
 };
 
 /**
- * Stubbed X/Twitter adapter — in-memory fixture data, no real HTTP/OAuth. A
- * live implementation would call
- * `GET /2/tweets/search/recent?query=conversation_id:{postExternalId}` (or
- * `/2/tweets/{id}/conversation` on a tier that exposes it) for
- * `getComments`, and `POST /2/tweets` with
- * `{ text, reply: { in_reply_to_tweet_id } }` for `replyToComment`,
- * authenticated with the connected account's OAuth2 user-context bearer
- * token resolved from `accountId` via Blotato's existing per-account
- * credential store (out of scope here).
- *
- * Each call to this factory owns its own fixture state — replies posted
- * through one adapter instance never leak into another, which is what keeps
- * tests built on separate instances order-independent.
+ * Stubbed X/Twitter adapter — in-memory fixture data, no real HTTP/OAuth. A live implementation would call
+ * X API v2 `GET /2/tweets/search/recent` for `getComments` and `POST /2/tweets` for `replyToComment`.
+ * Each factory call owns its own fixture state, so instances don't leak state between tests.
  */
 export function createXAdapter(): PlatformAdapter {
   const tweets = seedTweets();

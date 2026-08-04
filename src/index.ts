@@ -12,12 +12,8 @@ import { createCommentService } from './services/comment.service.js';
 const REQUEST_ID_HEADER = 'x-request-id';
 const SWAGGER_UI_PATH = '/docs';
 
-/**
- * Redact paths use fast-redact syntax (bracket notation for the hyphenated
- * header key). Covers the header under both the plain request log object and
- * anything nested under `req`/`request`/`err.request*` shapes a serializer
- * might produce, plus `DATABASE_URL` in case env is ever logged wholesale.
- */
+// fast-redact syntax (bracket notation for the hyphenated header key); covers the header across the
+// several log-serializer shapes a request/error object might take.
 const REDACT_PATHS = [
   'req.headers["blotato-api-key"]',
   'request.headers["blotato-api-key"]',
@@ -89,13 +85,9 @@ async function main(): Promise<void> {
   });
 
   /**
-   * Dev-only: `/docs` and `/docs/json` aren't behind the `blotato-api-key`
-   * preHandler (that hook is scoped to the encapsulated context in
-   * `registerCommentRoutes`, not the whole app), so exposing the UI in
-   * production would publish the full request/response schema and error
-   * taxonomy to anyone who can reach the host. Registered before
-   * `registerCommentRoutes` — `@fastify/swagger` only picks up schemas from
-   * routes registered after it.
+   * Dev-only: `/docs` isn't behind the `blotato-api-key` preHandler (scoped to `registerCommentRoutes`'s
+   * context), so exposing it in production would leak the schema/error taxonomy. Must register before
+   * `registerCommentRoutes` — `@fastify/swagger` only picks up schemas from routes registered after it.
    */
   if (!isProduction) {
     await app.register(fastifySwagger, {

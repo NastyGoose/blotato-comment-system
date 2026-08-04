@@ -27,6 +27,9 @@ script's remote-tag compare-and-swap and task-clone assumptions are exactly the 
 | [0013](0013-e2e-tier-bootstrap-and-port-isolation.md) | E2E tier: spawn the real process, isolate the port, encode a found bug rather than mask it | TASK-11 |
 | [0014](0014-husky-hooks-scope-and-fail-fast.md) | Husky hooks: repo-wide (no `lint-staged`), and `set -e` to fail fast | TASK-14 |
 | [0015](0015-ci-pipeline-e2e-non-blocking.md) | CI: a blocking base gate, a non-blocking e2e job, `format:check` over `format` | TASK-15 |
+| [0016](0016-sync-staleness-dedicated-column.md) | Sync staleness tracked via a dedicated `posts.last_synced_at` column | TASK-19 |
+| [0017](0017-sync-detected-soft-delete-implementation.md) | Sync-detected soft-delete: a single set-based `UPDATE`, scoped and gated correctly | TASK-17 |
+| [0018](0018-exclude-pending-replies-from-listing.md) | `listCommentsForPost` excludes `pending` replies, not just `failed` ones | TASK-18 |
 
 ## Adding an ADR
 

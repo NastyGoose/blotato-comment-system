@@ -11,11 +11,7 @@ import { registerErrorHandler } from './error-response.js';
 const TENANT = 'tenant-1';
 const API_KEY = 'test-api-key';
 
-/**
- * Mirrors `src/index.ts`'s registration order (swagger plugins before
- * `registerCommentRoutes`) since `@fastify/swagger` only picks up schemas
- * from routes registered after it.
- */
+/** Mirrors `src/index.ts`'s registration order — `@fastify/swagger` only picks up schemas from routes registered after it. */
 async function buildAppWithDocs(): Promise<FastifyInstance> {
   const app = Fastify();
   registerErrorHandler(app);

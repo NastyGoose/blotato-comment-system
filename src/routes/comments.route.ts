@@ -35,11 +35,7 @@ interface ReplyBody {
   text: string;
 }
 
-/**
- * Mirrors `serializeComment`'s output exactly — this is a `response` schema,
- * so Fastify serializes through it (fast-json-stringify); a field missing
- * here is silently dropped from every actual response, not just the docs.
- */
+/** Mirrors `serializeComment` exactly — Fastify serializes responses through this schema, so a missing field here is silently dropped. */
 const commentResponseSchema = {
   type: 'object',
   required: [
@@ -217,11 +213,8 @@ function requireApiKey(request: FastifyRequest, apiKey: string): void {
 }
 
 /**
- * Registers the comment endpoints on their own encapsulated Fastify context
- * so the `blotato-api-key` preHandler only ever applies to these routes, not
- * the whole app instance. Controllers stay thin: validate (Fastify JSON
- * schema) -> call the comment service -> serialize; every thrown error is
- * left to bubble to the app-wide handler in `error-response.ts`.
+ * Registers comment endpoints in their own encapsulated context, so the `blotato-api-key` preHandler only
+ * applies here, not app-wide. Errors bubble to the app-wide handler in `error-response.ts`.
  */
 export async function registerCommentRoutes(
   app: FastifyInstance,

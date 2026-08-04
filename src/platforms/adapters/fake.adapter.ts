@@ -19,11 +19,8 @@ export interface FakePlatformAdapterOptions {
 }
 
 /**
- * Deterministic, in-memory `PlatformAdapter` for tests — the seam TASK-5/6's
- * service and route tests use instead of a real (or even stubbed) platform.
- * `platform` is any member of the closed `Platform` union, not just `x`/
- * `youtube`, so a test can exercise the service against, e.g., a fake
- * `instagram` adapter before a real Instagram adapter exists.
+ * Deterministic, in-memory `PlatformAdapter` for tests — `platform` can be any `Platform` union member,
+ * so tests can exercise a platform before a real adapter exists.
  */
 export class FakePlatformAdapter implements PlatformAdapter {
   readonly platform: Platform;

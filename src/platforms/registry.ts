@@ -7,15 +7,9 @@ import { createYoutubeAdapter } from './adapters/youtube.adapter.js';
 type AdapterFactory = () => PlatformAdapter;
 
 /**
- * Code-level map, not a dynamic/pluggable runtime registry — mirrors the
- * closed `Platform` union and the `CHECK`-constraint stance in
- * `docs/decisions/0001-platform-extensibility-mechanism.md`. Adding platform
- * #10 means: a new adapter file, one new entry here, widening the `Platform`
- * union, and widening the DB `CHECK` constraint in a migration — all four,
- * never just one. Only `x` and `youtube` are implemented in this take-home
- * (per TASK-4's scope of "1-2 concrete adapters"); the other 7 platforms in
- * the `Platform` union have no adapter yet and resolve to the same
- * `UnsupportedOperationError` an unregistered platform would.
+ * Code-level map, not a dynamic registry (ADR 0001). Adding a platform needs a new adapter file, an entry
+ * here, and widening both the `Platform` union and the DB `CHECK` constraint. Only `x`/`youtube` are
+ * implemented; other platforms resolve to `UnsupportedOperationError`.
  */
 const adapterFactories: Partial<Record<Platform, AdapterFactory>> = {
   x: createXAdapter,

@@ -9,13 +9,8 @@ import type {
 } from '../adapter.js';
 
 /**
- * YouTube's native shape (stubbed), modeled on the real Data API v3
- * `commentThreads.list` response: a "post" is a video; top-level comments
- * come back as `commentThread`s, and every reply's `parentId` always points
- * at the thread's top-level comment — YouTube has no concept of replying to
- * a reply (the API flattens all of a thread's replies under one parent).
- * This is the genuinely different comment model from X's arbitrarily deep
- * reply chains (`x.adapter.ts`): effectively one level of nesting, not N.
+ * YouTube (stubbed): a reply's `parentId` always points at the thread's top-level comment — no replying
+ * to a reply, one level of nesting only (contrast `x.adapter.ts`).
  */
 interface YouTubeNativeComment {
   id: string;
@@ -82,18 +77,10 @@ const capabilities: Readonly<Record<AdapterOperation, boolean>> = {
 };
 
 /**
- * Stubbed YouTube adapter — in-memory fixture data, no real HTTP/OAuth. A
- * live implementation would call `commentThreads.list?videoId=` for
- * `getComments` and `comments.insert` (with `parentId` set) for
- * `replyToComment`, authenticated with the channel owner's OAuth2 refresh
- * token (scope `youtube.force-ssl`) resolved from `accountId`. Worth noting
- * for the cache-in-DB decision in `docs/assumptions.md`: `comments.insert`
- * costs 50 quota units against YouTube's ~10k/day default project quota,
- * `commentThreads.list` costs 1 — another reason not to call live on every
- * read.
- *
- * Each call to this factory owns its own fixture state, same reasoning as
- * `x.adapter.ts`.
+ * Stubbed YouTube adapter — in-memory fixture data, no real HTTP/OAuth. A live implementation would call
+ * `commentThreads.list` (1 quota unit) for `getComments` and `comments.insert` (50 quota units, against a
+ * ~10k/day default project quota) for `replyToComment` — motivates the cache-in-DB read model.
+ * Each factory call owns its own fixture state.
  */
 export function createYoutubeAdapter(): PlatformAdapter {
   const comments = seedComments();

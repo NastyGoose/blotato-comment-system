@@ -15,15 +15,9 @@ const BLOTATO_API_KEY = 'e2e-test-key';
 const TENANT_ID = '99999999-9999-9999-9999-999999999999';
 
 /**
- * The compose Postgres's data lives in a named volume that survives this
- * run's container being recreated (`docker rm -f` in `startPostgresContainer`
- * removes the *container*, not the volume) — so a prior e2e run's rows are
- * still there. Deleting only rows scoped to `TENANT_ID` (this fixture's own,
- * fixed tenant) before re-seeding makes setup idempotent across repeated
- * local runs without touching any other data the shared volume might hold
- * (e.g. rows from ordinary `pnpm dev` usage against the same compose
- * Postgres). Order matters: `comments`/`posts` reference `social_accounts`
- * with no `on delete cascade`.
+ * The named data volume survives container recreation, so prior e2e rows persist — scope deletes to
+ * `TENANT_ID` for idempotent re-seeding. Order matters: no `on delete cascade` from comments/posts to
+ * social_accounts.
  */
 async function resetPriorE2EFixture(client: Client): Promise<void> {
   await client.query(
@@ -41,15 +35,7 @@ async function resetPriorE2EFixture(client: Client): Promise<void> {
   ]);
 }
 
-/**
- * Matches the seed-data shape `src/db/postgres-comment.repository.test.ts`
- * already uses (`tenant_id` on `social_accounts`, `platform = 'x'` posts
- * referencing it) — reused here rather than inventing a second seeding
- * convention. `platform_post_id` is `tweet-root-1`, the one root tweet
- * `src/platforms/adapters/x.adapter.ts`'s stub fixture recognizes; that
- * fixture is what `GET .../comments` actually syncs from, deterministically,
- * with no real network call.
- */
+/** `platform_post_id` 'tweet-root-1' is the one root tweet x.adapter.ts's stub fixture recognizes — sync reads from it, no real network call. */
 async function seedTenantAccountAndPost(client: Client): Promise<string> {
   await resetPriorE2EFixture(client);
 
@@ -92,14 +78,7 @@ async function waitForPostgres(): Promise<void> {
   );
 }
 
-/**
- * `docker compose run` (not `up`) reuses the `postgres` service's image, env,
- * and `/docker-entrypoint-initdb.d` migration mount from `docker-compose.yml`
- * without publishing that file's committed `5432:5432` port — `-p` here
- * republishes onto `PG_HOST_PORT` instead, so this never contends with the
- * unrelated `payments-be-db-1` container already bound to host 5432 on this
- * machine, and never touches the committed compose file.
- */
+/** `docker compose run` (not `up`) reuses the postgres service's config without publishing its committed 5432 port; `-p` republishes onto `PG_HOST_PORT` instead. */
 function startPostgresContainer(): void {
   execFileSync('docker', ['rm', '-f', PG_CONTAINER_NAME], { stdio: 'ignore' });
   execFileSync(
@@ -120,18 +99,10 @@ function startPostgresContainer(): void {
 }
 
 /**
- * Spawns the real `src/index.ts` bootstrap as its own OS process (not an
- * in-process import) — see `docs/e2e-testing.md` for why this, rather than
- * importing `main()`'s logic, was the chosen option: a spawned process
- * genuinely re-runs `loadEnv()` against real environment variables and boots
- * Fastify's real `listen()` path, which an in-process import would only
- * partially exercise (same Node process, same module cache as the test
- * runner). `PORT=0` binds an OS-assigned ephemeral port so parallel/repeated
- * runs never collide; Fastify's own startup log
- * (`node_modules/fastify/lib/server.js`'s `"Server listening at <address>"`)
- * is the only place that port is observable, so stdout is parsed for it.
- * `NODE_ENV=production` is set purely to get plain-JSON pino lines instead of
- * `pino-pretty`'s colorized text, so that parse is reliable.
+ * Spawns the real `src/index.ts` as its own OS process (not an in-process import) so it genuinely
+ * re-runs `loadEnv()` and Fastify's real `listen()`. `PORT=0` binds an ephemeral port; its value is only
+ * observable via Fastify's startup log line, parsed from stdout. `NODE_ENV=production` forces plain-JSON
+ * pino output so that parse is reliable.
  */
 const require = createRequire(import.meta.url);
 
@@ -200,10 +171,8 @@ async function startApp(databaseUrl: string): Promise<number> {
     throw new Error('e2e app process has no pid');
   }
 
-  // No `/v2` here deliberately: an APIRequestContext with a `baseURL` that has
-  // its own path resolves a leading-slash request URL per WHATWG URL rules
-  // (`new URL('/x', 'http://h/v2')` => `http://h/x`, dropping `/v2`) — the
-  // spec file's request paths carry the full `/v2/...` prefix instead.
+  // No `/v2` here: APIRequestContext resolves a leading-slash path against baseURL per WHATWG URL rules,
+  // dropping any path baseURL has — the spec carries the full `/v2/...` prefix instead.
   process.env.E2E_BASE_URL = `http://127.0.0.1:${port}`;
   process.env.E2E_API_KEY = BLOTATO_API_KEY;
 

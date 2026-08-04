@@ -1,25 +1,15 @@
-# Real, disposable Postgres for anything PGlite's in-process engine doesn't cover
-# (TASK-11's e2e tier, ad-hoc manual testing, a future CI job). Everyday dev/unit/integration
-# tests still use PGlite (see test/schema.test.ts, src/db/postgres-comment.repository.test.ts) —
-# this is the complement, not a replacement.
-#
-# App itself is NOT containerized here (no Dockerfile/`app` service): this is a single-package
-# take-home, `pnpm dev` (tsx watch) against a compose-managed Postgres is simpler than wiring
-# compose networking/volumes/rebuild-on-change for one Fastify process, and nothing else in the
-# stack needs the isolation a container buys. Point DATABASE_URL from .env.example at this
-# service and run the app locally.
+# Disposable Postgres for the e2e tier / manual testing — everyday dev/unit/integration tests use
+# PGlite instead. App itself isn't containerized (single-package take-home; point DATABASE_URL at
+# this service and run `pnpm dev` locally).
 services:
   postgres:
-    # 16-alpine: a current, widely-used major version compatible with Supabase's own Postgres
-    # baseline (Supabase runs 15/16-series Postgres), and alpine keeps the pulled image small.
-    # No vendor-only extensions are used anywhere in migrations/0001_init.sql, so this image is
-    # a faithful stand-in for the managed Supabase Postgres the schema is written to target.
+    # 16-alpine: matches Supabase's Postgres major version baseline (15/16-series); no vendor
+    # extensions used, so this is a faithful stand-in.
     image: postgres:16-alpine
     container_name: blotato-postgres
     restart: unless-stopped
     environment:
-      # Matches .env.example's DATABASE_URL exactly (postgres:postgres@localhost:5432/blotato) —
-      # dev-only placeholders, not real secrets.
+      # Matches .env.example's DATABASE_URL — dev-only placeholders, not real secrets.
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: blotato
@@ -27,11 +17,8 @@ services:
       - "5432:5432"
     volumes:
       - blotato_postgres_data:/var/lib/postgresql/data
-      # Postgres's own docker-entrypoint-initdb.d mechanism: on a *first* init (empty data
-      # volume) it runs every .sql file here, alphabetically, against POSTGRES_DB — this is
-      # what makes `docker compose up` produce an already-migrated database with no manual
-      # `psql -f` step. Re-running against an existing volume does NOT re-apply it; that's
-      # Postgres's standard behavior, not something this file adds.
+      # docker-entrypoint-initdb.d: runs every .sql file here alphabetically, but only on a
+      # first init against an empty volume — re-running does not re-apply migrations.
       - ./migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d blotato"]

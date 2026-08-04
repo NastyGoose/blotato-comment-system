@@ -32,10 +32,7 @@ jobs:
     name: E2E (Playwright, non-blocking)
     needs: gate
     runs-on: ubuntu-latest
-    # Non-blocking by design (docs/ci.md): a Postgres-backed, container-startup-heavy
-    # tier should never fail a PR on its own. `continue-on-error` keeps this job's
-    # result out of the workflow's overall pass/fail, so it still runs and reports on
-    # every push/PR (visible in the checks list) without gating anything.
+    # Non-blocking by design (docs/ci.md): still runs and reports, but never fails the workflow.
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -51,10 +48,6 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # e2e/global-setup.ts brings up its own disposable Postgres via
-      # `docker compose run` (reusing docker-compose.yml's `postgres` service
-      # definition, republished on port 55432) — GitHub-hosted ubuntu-latest
-      # runners ship Docker + the Compose v2 plugin preinstalled, so no
-      # `services:` block or manual `docker compose up` is needed here; running
-      # `pnpm test:e2e` is the whole job. See docs/ci.md for why.
+      # e2e/global-setup.ts brings up its own disposable Postgres via `docker compose run`
+      # (docs/ci.md) — no `services:` block needed.
       - run: pnpm test:e2e
