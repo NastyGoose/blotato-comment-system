@@ -1,7 +1,7 @@
 ---
 id: TASK-21
 title: Scan for performance/correctness issues in the DB layer and fix what's found
-status: backlog
+status: done
 priority: high
 depends_on: [TASK-20]
 parent: null
@@ -64,3 +64,25 @@ nothing has exercised it with realistic data volume/size yet.
   TASK-23 rewrites the query layer means the rewrite reflects corrected queries, not the bug.
 - Per the new branch/PR convention (see the `wave-execution` skill), this lands as its own
   `fix/TASK-21-*` branch and PR, not a direct commit.
+
+## Result
+
+Fixed the diagnosed bug: `migrations/0003_reply_dedupe_index_drop_text.sql` drops `text` from
+`idx_comments_reply_dedupe`'s key (now `(account_id, parent_comment_id, created_at desc) where origin =
+'reply'`); `findRecentReply`'s `text = $3` filter is unchanged. Regression test inserts 5KB of random
+incompressible text and confirms both the insert and the dedupe match/non-match still work — verified
+rigorously: reproduced the original failure independently against real Postgres semantics, then confirmed
+the new test itself fails against a temporarily-reverted (no-op) migration before restoring the real fix.
+No new ADR — same as TASK-16, a scoped correctness fix to an already-decided design (ADR 0008 never
+specified the index's exact column list), not a new structural fork.
+
+Broader scan: 10 findings total. Two more fixed inline (a dead `query()` export in `db/pool.ts`; stale
+index description in `docs/schema.md`). One recorded as a followup — `TASK-25` (`syncComments`'s N
+sequential per-comment DB round-trips, invisible at fixture scale, real at a large real-world sync batch;
+priority low, batching the port interface is real new surface, not contained). Six explicitly checked and
+accepted as non-issues, each with a stated reason (the `= ANY(text[])` array param isn't subject to the
+per-element bind-parameter limit; the `idx_comments_parent_order` index is intentional forward-provisioning
+for the deferred replies-thread endpoint, not dead weight; native platform ids in two other unique indexes
+are opaque/bounded by construction, unlike user-authored comment text; etc. — full list in the subagent's
+report, not duplicated here). Gate green: `pnpm format && pnpm lint && pnpm typecheck && pnpm test` (102
+tests passing).

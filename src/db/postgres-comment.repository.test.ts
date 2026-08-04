@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
@@ -10,6 +11,12 @@ const migrationPaths = [
   fileURLToPath(new URL('../../migrations/0001_init.sql', import.meta.url)),
   fileURLToPath(
     new URL('../../migrations/0002_posts_last_synced_at.sql', import.meta.url),
+  ),
+  fileURLToPath(
+    new URL(
+      '../../migrations/0003_reply_dedupe_index_drop_text.sql',
+      import.meta.url,
+    ),
   ),
 ];
 
@@ -391,6 +398,51 @@ describe('createPostgresCommentRepository', () => {
   });
 
   describe('findRecentReply', () => {
+    it('should insert and dedupe-match a reply with several KB of random incompressible text', async () => {
+      // Regression for idx_comments_reply_dedupe once including `text` in its key: a btree index entry
+      // caps at ~2704 bytes, so any reply text past that (base64-random, not a repeated/compressible
+      // character) made the INSERT fail outright with "index row size ... exceeds btree version 4
+      // maximum 2704" (migrations/0003_reply_dedupe_index_drop_text.sql).
+      const { accountId, postId } = await seedAccountAndPost();
+      const repository = createPostgresCommentRepository(db);
+      const parent = await repository.upsertPlatformComment({
+        postId,
+        accountId,
+        platform: 'x',
+        externalId: 'native-parent',
+        authorName: 'Alice',
+        text: 'root comment',
+        platformCreatedAt: '2026-01-01T00:00:00.000Z',
+        metadata: {},
+      });
+      const longText = randomBytes(5000).toString('base64');
+
+      const pending = await repository.insertPendingReply({
+        postId,
+        accountId,
+        platform: 'x',
+        parentCommentId: parent.id,
+        text: longText,
+      });
+      expect(pending.text).toBe(longText);
+
+      const matched = await repository.findRecentReply({
+        accountId,
+        parentCommentId: parent.id,
+        text: longText,
+        since: '2026-01-01T00:00:00.000Z',
+      });
+      expect(matched?.id).toBe(pending.id);
+
+      const mismatched = await repository.findRecentReply({
+        accountId,
+        parentCommentId: parent.id,
+        text: `${longText}x`,
+        since: '2026-01-01T00:00:00.000Z',
+      });
+      expect(mismatched).toBeNull();
+    });
+
     it('should exclude a soft-deleted reply from the dedupe lookup', async () => {
       const { accountId, postId } = await seedAccountAndPost();
       const repository = createPostgresCommentRepository(db);

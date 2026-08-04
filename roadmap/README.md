@@ -58,6 +58,7 @@ aren't `done`). A followup outranks its siblings only while its parent is still 
 | TASK-22 | Move `origin`/`reply_status`/etc. string-literal unions to a single named source | TASK-21 |
 | TASK-23 | Replace raw SQL strings in the repository layer with a functional query builder | TASK-21, TASK-22 |
 | TASK-24 | Move shared types/interfaces into a dedicated, reusable layer | TASK-22, TASK-23 |
+| TASK-25 | Batch `syncComments`' per-comment DB writes instead of one round-trip per comment | TASK-21 |
 
 TASK-9–15 are follow-on scope beyond the take-home brief's required four operations (added post-submission-prep,
 not part of the original seed); they don't block TASK-8's remaining GitHub-submission steps unless the human
@@ -73,4 +74,6 @@ the docs/ADR/roadmap prose. TASK-21–24 are `seed` tasks (human-requested durin
 index) forming a deliberately sequential chain — a real bug fix + broader perf/style scan, then literal-union
 consolidation, then a query-builder migration, then a types-layer reorganization — each building on the
 previous one's final state rather than being redone twice. **As of TASK-21 onward, every task lands via its
-own branch + PR** (see the `wave-execution` skill), not a direct commit to `main`.
+own branch + PR** (see the `wave-execution` skill), not a direct commit to `main`. TASK-25 is a `followup`
+(`parent: TASK-21`) recorded by TASK-21's DB-layer scan — `syncComments`' per-comment sequential DB
+round-trips don't scale to a large sync batch; see the task file.
