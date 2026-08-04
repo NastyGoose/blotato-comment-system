@@ -60,6 +60,7 @@ aren't `done`). A followup outranks its siblings only while its parent is still 
 | TASK-24 | Move shared types/interfaces into a dedicated, reusable layer | TASK-22, TASK-23 |
 | TASK-26 | Fix non-unique stub-adapter reply ids and the unguarded `markReplyPosted` write | TASK-24 |
 | TASK-27 | Fix `.env.example`'s non-UUID `TENANT_ID` default and validate it at boot | TASK-26 |
+| TASK-28 | Fix missing `.env` loading — the documented run path never actually worked | TASK-27 |
 | TASK-25 | Batch `syncComments`' per-comment DB writes instead of one round-trip per comment | TASK-21 |
 
 TASK-9–15 are follow-on scope beyond the take-home brief's required four operations (added post-submission-prep,
