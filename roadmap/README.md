@@ -54,6 +54,10 @@ aren't `done`). A followup outranks its siblings only while its parent is still 
 | TASK-18 | Exclude pending replies from `GET .../comments` (or explicitly document their visibility) | TASK-5, TASK-6 |
 | TASK-19 | Gate on-demand sync behind a staleness check instead of running on every `GET` | TASK-5 |
 | TASK-20 | Minify code comments — cut narration, compress what's load-bearing | TASK-17, TASK-18, TASK-19 |
+| TASK-21 | Scan for performance/correctness issues in the DB layer and fix what's found | TASK-20 |
+| TASK-22 | Move `origin`/`reply_status`/etc. string-literal unions to a single named source | TASK-21 |
+| TASK-23 | Replace raw SQL strings in the repository layer with a functional query builder | TASK-21, TASK-22 |
+| TASK-24 | Move shared types/interfaces into a dedicated, reusable layer | TASK-22, TASK-23 |
 
 TASK-9–15 are follow-on scope beyond the take-home brief's required four operations (added post-submission-prep,
 not part of the original seed); they don't block TASK-8's remaining GitHub-submission steps unless the human
@@ -65,4 +69,8 @@ real Postgres; see its task file for the root cause. TASK-17, TASK-18, and TASK-
 pending-reply visibility gap, and an unconditional (non-stale-gated) on-demand sync, respectively; see their
 task files and `docs/review-notes.md`. TASK-20 is a `seed` task (human-requested, not a followup) sequenced
 after TASK-17–19 so it also covers the code those add — a comment-density pass over `src/`/config only, never
-the docs/ADR/roadmap prose.
+the docs/ADR/roadmap prose. TASK-21–24 are `seed` tasks (human-requested during Q&A on the reply-idempotency
+index) forming a deliberately sequential chain — a real bug fix + broader perf/style scan, then literal-union
+consolidation, then a query-builder migration, then a types-layer reorganization — each building on the
+previous one's final state rather than being redone twice. **As of TASK-21 onward, every task lands via its
+own branch + PR** (see the `wave-execution` skill), not a direct commit to `main`.

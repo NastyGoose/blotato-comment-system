@@ -1,14 +1,24 @@
 ---
 name: wave-execution
-description: Use when working through roadmap/tasks in parallel via subagents — grouping backlog tasks into dependency waves, dispatching one subagent per task, and the mandatory documentation gate before the next wave opens.
+description: Use when working through roadmap/tasks via subagents — grouping backlog tasks into dependency waves for pick order, dispatching one subagent per task on its own branch, and the mandatory documentation + branch/PR gate before the next task opens.
 ---
 
 # Wave execution — dispatching the roadmap via subagents
 
 This project skips the kit's per-task git clone isolation (`docs/reuse-from-claude-kit.md`: no git repo
 yet, overkill for a scoped take-home) — every task shares **one working tree**. That single fact drives
-every rule below: parallelism is only safe where files don't overlap, and nothing a subagent reasoned
-about survives past its own turn unless it's written down before the next wave opens.
+every file-ownership rule below: parallelism is only safe where files don't overlap, and nothing a
+subagent reasoned about survives past its own turn unless it's written down before the next task opens.
+
+**As of 2026-08-04, every task also lands through its own branch + PR** (human directive, and independently
+enforced by `.claude/hooks/bash-guard.sh`, which blocks any direct `git push … main`). One shared working
+tree plus one branch per task means **true parallel dispatch is retired for code-touching tasks** — a
+second subagent can't check out its own branch in a working tree the first one is still mid-edit in. Read
+"What a wave is" below as governing *pick order* (which task is eligible next, and by what priority), not
+literal simultaneous dispatch — in practice, almost every wave is now a wave of one, and even a
+dependency-satisfied pair (like the old TASK-1/TASK-2) is dispatched one after the other. Genuine
+`docs/`-only busywork with zero file overlap could still theoretically parallelize, but the branch/PR
+mechanics below make that not worth the coordination cost — default to sequential.
 
 ## What a wave is
 
@@ -45,11 +55,20 @@ before launching. Wave 1 is safe (TASK-1: `package.json`, `src/`, config; TASK-2
 disjoint). If a future wave ever pairs two tasks that touch the same file (e.g. both editing
 `docs/schema.md`), dispatch them sequentially instead — never let two subagents race on one file.
 
-## Dispatching a wave
+## Before dispatching: create the task's branch
 
-One `Agent` call per task in the wave, `subagent_type: "general-purpose"`, all in a **single message** so
-they actually run in parallel (per the Agent tool's own rule: independent calls go in one batch). Each
-prompt must be self-contained — a fresh subagent has none of this conversation's context:
+`git checkout -b feature/TASK-<N>-<slug> main` (branch off current `main`, not off another task's
+in-flight branch) — do this in the primary checkout **before** the subagent starts, since the subagent
+works in this same shared tree and needs to land its edits on the right branch from its first write.
+`fix/TASK-<N>-<slug>` for a bug-fix task (matches `WORKFLOW.md`'s naming). This replaces the old "dispatch
+straight on `main`" pattern from before 2026-08-04.
+
+## Dispatching a task
+
+One `Agent` call per task, `subagent_type: "general-purpose"`. Historically a wave's independent tasks
+were dispatched together in one message for real parallelism — with per-task branches now mandatory, that
+no longer applies (see above): dispatch one task, close it out completely (below), then dispatch the next.
+Each prompt must be self-contained — a fresh subagent has none of this conversation's context:
 
 - The task's Goal + Acceptance criteria, copied in, not paraphrased from memory.
 - File pointers named in its Notes / pointers section.
@@ -70,33 +89,47 @@ prompt must be self-contained — a fresh subagent has none of this conversation
 | TASK-7 | `documentation`, `architecture`, `pr-description` |
 | TASK-8 | `documentation` |
 
+(Illustrative, not exhaustive — later tasks (TASK-9 onward) follow the same principle: match the
+project skill to what the task actually touches, per its own Goal/Notes, rather than re-deriving this
+table for every new task id.)
+
 Don't dispatch a `fork` for this — forks share this session's context and are for research you don't want
 polluting your own window. Wave tasks are independent implementation work with no shared context to
 inherit, so fresh `general-purpose` agents with explicit, self-contained prompts are the right tool.
 
-## The mandatory documentation gate — after every wave, before the next one opens
+## The mandatory documentation + branch/PR gate — after every task, before the next one opens
 
-This is the rule that actually matters here: **a subagent's reasoning dies with its turn.** If wave 3's
+This is the rule that actually matters here: **a subagent's reasoning dies with its turn.** If a
 subagent decides not to generalize the adapter interface a certain way, and that reasoning isn't written
-down before wave 4 starts, wave 7 (the design-decisions doc) has nothing to synthesize from except a diff —
+down before the next task starts, TASK-7-style synthesis work has nothing to draw from except a diff —
 exactly the "reconstruct the why after the fact" failure this whole roadmap is trying to avoid (root
 `CLAUDE.md`: Sabrina grades reasoning, not just the result). So treat the gate as blocking, not optional:
 
-1. **Run the shared gate once, for the whole wave**: `pnpm format && pnpm lint && pnpm typecheck && pnpm
-   test`. One shared working tree means one wave's regression can compound into the next — catch it here,
-   not two waves later.
-2. **Flip every finished task's frontmatter**: `status: done`, bump `updated:` to today. There's no
-   `roadmap-status.sh` writer usable yet (no git repo — `reuse-from-claude-kit.md`), so edit the file
-   directly in the primary checkout; then re-read it and quote the updated frontmatter as proof
-   (`roadmap-task` skill's write-proof discipline still applies even hand-edited).
-3. **Write or refresh the doc deliverable each finished task owns, immediately** — don't defer it to
-   TASK-7/8. Use the `documentation` skill's table (assumptions.md / schema.md / api.md / README) as the
-   map from task to file.
-4. **Record any non-obvious structural call as an ADR stub in `docs/decisions/`** the moment a subagent
-   surfaces one — not just for TASK-2/3/4 where it's the whole point, but any wave. This is the running log
-   TASK-7 later synthesizes from instead of reconstructing from a stale memory of what each subagent said.
-5. Only after 1–4 are done for every task in the wave: recompute the next wave and dispatch it.
+1. **Run the shared gate once, on the task's branch**: `pnpm format && pnpm lint && pnpm typecheck && pnpm
+   test`. Don't trust the subagent's self-reported "green" — re-run it yourself and read the actual output.
+2. **Read the actual diff, not just the subagent's summary** (`git diff main`) — verify the claims before
+   accepting them, the same scrutiny as any other code review.
+3. **Write or refresh the doc deliverable the task owns, immediately** — don't defer it to a later task.
+   Use the `documentation` skill's table (assumptions.md / schema.md / api.md / README) as the map from
+   task to file.
+4. **Record any non-obvious structural call as an ADR** in `docs/decisions/` the moment a subagent surfaces
+   one. This is the running log later synthesis work draws from instead of reconstructing from a stale
+   memory of what each subagent said.
+5. **Flip the task's frontmatter**: `status: done`, bump `updated:` to today, add a `## Result` section
+   summarizing what shipped + which ADRs it produced. Re-read the file and quote the updated frontmatter as
+   write-proof.
+6. **Commit on the task's branch**, title `TASK-<N>: <description>` (`WORKFLOW.md` convention). Push it:
+   `git push -u origin <branch>`.
+7. **Open a PR** (`gh pr create --base main --head <branch>`), then **wait for CI to go green** —
+   `gh pr checks <n> --watch` or equivalent; this repo's CI has a blocking gate job and a non-blocking e2e
+   job (ADR 0015) — only the blocking one needs to pass. Never merge on red or pending; if CI is red, that's
+   a real signal — fix it (new commit on the same branch) rather than merging around it.
+8. **Squash-merge**: `gh pr merge <n> --squash`. Never a merge commit, never rebase-merge.
+9. **Sync and clean up**: `git checkout main && git fetch origin && git reset --hard origin/main`, then
+   delete the branch locally and on `origin` (`git branch -d <branch>`, `git push origin --delete <branch>`).
+10. Only after 1–9 are done: recompute the next eligible task (by priority + satisfied `depends_on`) and
+    dispatch it.
 
 Skipping this gate to save a round-trip is the one shortcut that actually costs something later — the
-whole reason to route work through disposable subagents is that nothing outside a written file survives
-them.
+whole reason to route work through disposable subagents is that nothing outside a written file (or a
+merged PR) survives them.
