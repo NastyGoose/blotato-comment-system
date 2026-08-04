@@ -177,10 +177,15 @@ The reply-idempotency natural key from `docs/assumptions.md` — `(accountId, pa
 short window — is **not** a database `unique` constraint: a hard constraint would forever forbid two genuinely
 identical replies (same account, same parent, same text) even posted months apart, which is a real and legitimate
 case, not just a retry. The window-scoping means this has to be a time-bounded check, which a static constraint
-can't express. Instead, `idx_comments_reply_dedupe (account_id, parent_comment_id, text, created_at desc) where
-origin = 'reply'` is a plain (non-unique) partial index that makes the service's "does a matching reply already
-exist within the window" lookup an index scan instead of a sequential scan; the actual dedupe decision is made in
-the service layer (TASK-5), not the database.
+can't express. Instead, `idx_comments_reply_dedupe (account_id, parent_comment_id, created_at desc) where origin
+= 'reply'` is a plain (non-unique) partial index that makes the service's "does a matching reply already exist
+within the window" lookup an index scan instead of a sequential scan on the `(accountId, parentCommentId)` pair;
+the residual `text = $3` equality (unindexed) and the actual dedupe decision are both made in the service layer
+(TASK-5), not the database. `text` was originally part of the index key too, but a Postgres btree index entry is
+capped at ~2704 bytes — any reply text longer than that made the insert fail outright (`index row size ...
+exceeds btree version 4 maximum 2704`); dropped from the key in `migrations/0003_reply_dedupe_index_drop_text.sql`
+(TASK-21). The remaining three key columns already narrow the candidate set to a handful of rows for one specific
+reply target within the window, so filtering the rest by `text` unindexed on that tiny row set stays cheap.
 
 ## Threading
 
