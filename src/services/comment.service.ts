@@ -297,13 +297,31 @@ export function createCommentService(deps: CommentServiceDeps): CommentService {
       throw error;
     }
 
-    const posted = await repository.markReplyPosted(pending.id, {
-      externalId: adapterComment.externalId,
-      authorName: adapterComment.authorName,
-      platformCreatedAt: adapterComment.createdAt,
-      metadata: adapterComment.metadata,
-    });
-    return toComment(posted);
+    try {
+      const posted = await repository.markReplyPosted(pending.id, {
+        externalId: adapterComment.externalId,
+        authorName: adapterComment.authorName,
+        platformCreatedAt: adapterComment.createdAt,
+        metadata: adapterComment.metadata,
+      });
+      return toComment(posted);
+    } catch (error) {
+      // Unlike the adapter-call failure above, the platform already accepted this reply — `failed` here
+      // means "posted upstream but not reconciled locally," a worse, orphaned-write failure mode than a
+      // clean adapter rejection (ADR 0003 addendum). Logged at `error` for that reason.
+      await repository.markReplyFailed(pending.id);
+      logger.error(
+        {
+          commentId: pending.id,
+          parentCommentId: target.id,
+          platform: target.platform,
+          externalId: adapterComment.externalId,
+          err: error,
+        },
+        'reply accepted upstream but local reconciliation failed',
+      );
+      throw error;
+    }
   }
 
   return { getCommentsForPost, replyToComment };

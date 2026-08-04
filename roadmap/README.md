@@ -58,6 +58,7 @@ aren't `done`). A followup outranks its siblings only while its parent is still 
 | TASK-22 | Move `origin`/`reply_status`/etc. string-literal unions to a single named source | TASK-21 |
 | TASK-23 | Replace raw SQL strings in the repository layer with a functional query builder | TASK-21, TASK-22 |
 | TASK-24 | Move shared types/interfaces into a dedicated, reusable layer | TASK-22, TASK-23 |
+| TASK-26 | Fix non-unique stub-adapter reply ids and the unguarded `markReplyPosted` write | TASK-24 |
 | TASK-25 | Batch `syncComments`' per-comment DB writes instead of one round-trip per comment | TASK-21 |
 
 TASK-9–15 are follow-on scope beyond the take-home brief's required four operations (added post-submission-prep,

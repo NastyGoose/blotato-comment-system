@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NotFoundError } from '../../domain/errors.js';
 import type { AdapterComment } from '../../domain/types.js';
 import type { AdapterOperation, PlatformAdapter } from '../adapter.js';
@@ -96,7 +97,6 @@ const capabilities: Readonly<Record<AdapterOperation, boolean>> = {
  */
 export function createXAdapter(): PlatformAdapter {
   const tweets = seedTweets();
-  let replySeq = 0;
 
   return {
     platform: 'x',
@@ -120,9 +120,8 @@ export function createXAdapter(): PlatformAdapter {
       if (!parent) {
         throw new NotFoundError(`x: no comment with id "${parentExternalId}"`);
       }
-      replySeq += 1;
       const reply: XNativeTweet = {
-        id: `tweet-reply-generated-${replySeq}`,
+        id: `tweet-reply-${randomUUID()}`,
         conversationId: parent.conversationId,
         text,
         authorId: 'connected-account',

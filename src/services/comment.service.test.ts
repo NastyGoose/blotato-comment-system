@@ -8,6 +8,7 @@ import {
 } from '../domain/errors.js';
 import type { AdapterComment } from '../domain/types.js';
 import { FakePlatformAdapter } from '../platforms/adapters/fake.adapter.js';
+import { createXAdapter } from '../platforms/adapters/x.adapter.js';
 import { createCommentService } from './comment.service.js';
 
 const TENANT = 'tenant-1';
@@ -732,6 +733,133 @@ describe('createCommentService — replyToComment', () => {
       tenantId: TENANT,
     });
 
+    expect(adapter.getPostedReplies()).toHaveLength(2);
+  });
+});
+
+describe('createCommentService — replyToComment against real adapter instances', () => {
+  let repository: FakeCommentRepository;
+
+  beforeEach(() => {
+    repository = new FakeCommentRepository();
+    repository.seedAccount({
+      id: 'account-1',
+      tenantId: TENANT,
+      platform: 'x',
+    });
+    repository.seedPost({
+      id: 'post-1',
+      accountId: 'account-1',
+      platform: 'x',
+      platformPostId: 'tweet-root-1',
+    });
+    repository.seedComment({
+      id: 'comment-1',
+      postId: 'post-1',
+      accountId: 'account-1',
+      platform: 'x',
+      externalId: 'tweet-reply-1',
+      text: 'This looks great!',
+      platformCreatedAt: '2026-07-01T12:05:00.000Z',
+    });
+    repository.seedComment({
+      id: 'comment-2',
+      postId: 'post-1',
+      accountId: 'account-1',
+      platform: 'x',
+      externalId: 'tweet-reply-2',
+      text: 'Agreed, been waiting for this.',
+      platformCreatedAt: '2026-07-01T12:10:00.000Z',
+    });
+  });
+
+  it('should not collide on the generated native reply id across two distinct replies, each resolved to a fresh adapter instance (matching the registry)', async () => {
+    // Regression for TASK-26: a per-adapter-instance `replySeq` restarting at 0 on every fresh instance
+    // made every real reply's generated id identical, colliding on `comments`' unique (platform,
+    // platform_comment_id) constraint. `resolvePlatformAdapter` here mirrors `getPlatformAdapter` by
+    // constructing a brand new adapter on every call — reusing one instance across both calls would hide
+    // the bug entirely.
+    const service = createCommentService({
+      repository,
+      resolvePlatformAdapter: () => createXAdapter(),
+    });
+
+    const first = await service.replyToComment('comment-1', 'first reply', {
+      tenantId: TENANT,
+    });
+    const second = await service.replyToComment('comment-2', 'second reply', {
+      tenantId: TENANT,
+    });
+
+    expect(first.externalId).not.toBe(second.externalId);
+    expect(first.externalId).toBeTruthy();
+    expect(second.externalId).toBeTruthy();
+  });
+});
+
+describe('createCommentService — replyToComment post-adapter-call write failure', () => {
+  let repository: FakeCommentRepository;
+
+  beforeEach(() => {
+    repository = new FakeCommentRepository();
+    repository.seedAccount({
+      id: 'account-1',
+      tenantId: TENANT,
+      platform: 'x',
+    });
+    repository.seedPost({
+      id: 'post-1',
+      accountId: 'account-1',
+      platform: 'x',
+      platformPostId: 'ext-post-1',
+    });
+    repository.seedComment({
+      id: 'comment-1',
+      postId: 'post-1',
+      accountId: 'account-1',
+      platform: 'x',
+      externalId: 'ext-comment-1',
+      text: 'original comment',
+      platformCreatedAt: '2026-01-01T00:00:00.000Z',
+    });
+  });
+
+  it('should mark the pending reply failed and surface a real error, not a stuck-pending row a later retry can pass off as success, when markReplyPosted fails', async () => {
+    const adapter = new FakePlatformAdapter({ platform: 'x' });
+    repository.failNextMarkReplyPosted(new Error('write failed'));
+    const insertSpy = vi.spyOn(repository, 'insertPendingReply');
+    const service = createCommentService({
+      repository,
+      resolvePlatformAdapter: () => adapter,
+    });
+
+    await expect(
+      service.replyToComment('comment-1', 'reconciliation test', {
+        tenantId: TENANT,
+      }),
+    ).rejects.toThrow('write failed');
+
+    const pending = await insertSpy.mock.results[0]?.value;
+    expect(pending).toBeDefined();
+    // isVisibleReply only excludes `failed` rows — a still-`pending` row (the bug) would still be visible here.
+    const stuck = await repository.findCommentForTenant(pending.id, TENANT);
+    expect(stuck).toBeNull();
+
+    // The write failure was one-shot; adapter.replyToComment was already called once above, so the platform
+    // genuinely did accept the first reply — this is the "worse" failure mode the ADR 0003 addendum names.
+    expect(adapter.getPostedReplies()).toHaveLength(1);
+
+    const retry = await service.replyToComment(
+      'comment-1',
+      'reconciliation test',
+      {
+        tenantId: TENANT,
+      },
+    );
+
+    expect(retry.authorName).not.toBe('');
+    expect(retry.externalId).not.toBe('');
+    expect(retry.id).not.toBe(pending.id);
     expect(adapter.getPostedReplies()).toHaveLength(2);
   });
 });

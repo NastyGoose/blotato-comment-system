@@ -34,15 +34,32 @@ export type FakeCommentSeed = Partial<
   replyStatus?: ReplyStatus | null;
 };
 
+export interface FakeCommentRepositoryOptions {
+  /** When set, the next `markReplyPosted` call throws this instead of writing, then clears itself — mirrors a
+   *  single transient write failure (e.g. a constraint collision), not a permanently broken repository. */
+  markReplyPostedError?: Error;
+}
+
 /** In-memory `CommentRepository` — models all three tables (`social_accounts`, `posts`, `comments`) since the real tenant-scoping reads join across them. */
 export class FakeCommentRepository implements CommentRepository {
   private readonly accounts = new Map<string, FakeAccountSeed>();
   private readonly posts = new Map<string, FakePostSeed>();
   private readonly comments = new Map<string, CommentRecord>();
   private seq = 0;
+  private markReplyPostedError: Error | undefined;
 
   /** Injectable so tests can align this store's timestamps with the service's own clock. */
-  constructor(private readonly now: () => Date = () => new Date()) {}
+  constructor(
+    private readonly now: () => Date = () => new Date(),
+    options: FakeCommentRepositoryOptions = {},
+  ) {
+    this.markReplyPostedError = options.markReplyPostedError;
+  }
+
+  /** Arms a one-shot failure for the next `markReplyPosted` call; useful when the constructor-time option isn't handy. */
+  failNextMarkReplyPosted(error: Error): void {
+    this.markReplyPostedError = error;
+  }
 
   seedAccount(account: FakeAccountSeed): void {
     this.accounts.set(account.id, account);
@@ -281,6 +298,11 @@ export class FakeCommentRepository implements CommentRepository {
     id: string,
     input: MarkReplyPostedInput,
   ): Promise<CommentRecord> {
+    if (this.markReplyPostedError) {
+      const error = this.markReplyPostedError;
+      this.markReplyPostedError = undefined;
+      throw error;
+    }
     const record = this.comments.get(id);
     if (!record) {
       throw new Error(`fake repository: no pending reply with id "${id}"`);
