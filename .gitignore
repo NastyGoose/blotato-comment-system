@@ -17,6 +17,11 @@ build/
 .idea/
 .vscode/
 
+# Playwright e2e tier (TASK-11) — reports and cross-process teardown state
+playwright-report/
+test-results/
+e2e/.e2e-state.json
+
 # Kit runtime state (regenerated) — per .claude/README.md
 .claude/local/
 .claude/settings.local.json

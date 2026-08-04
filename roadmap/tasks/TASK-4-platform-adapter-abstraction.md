@@ -1,7 +1,7 @@
 ---
 id: TASK-4
 title: Define the multi-platform adapter abstraction
-status: backlog
+status: done
 priority: high
 depends_on: [TASK-1, TASK-3]
 parent: null
@@ -35,3 +35,18 @@ two with genuinely different comment models) and a fake/in-memory adapter for te
   "unsupported" cleanly rather than throwing generic errors.
 - This is the file where "senior reasoning" shows most — favor a small, honest interface over a
   speculative god-abstraction. Call out what you deliberately did NOT generalize.
+
+## Result
+
+Extended `src/platforms/adapter.ts`: adapters now return `AdapterComment` (`Omit<Comment, 'id' | 'postId'>`),
+not `Comment` — the TASK-1 scaffold's original return type was subtly wrong, since an adapter can't honestly
+produce our surrogate `id`/`postId` (see ADR 0006). Added a two-tier "unsupported" signal: a coarse
+`capabilities` flag per operation plus a finer per-call `UnsupportedOperationError` for data-dependent cases
+(e.g. YouTube rejects replying to a reply). Delivered `src/platforms/registry.ts` (static
+`Partial<Record<Platform, AdapterFactory>>` map — code-side mirror of ADR 0001's closed-union stance),
+concrete stubbed adapters for `x` (deep reply chains) and `youtube` (one-level nesting), and
+`FakePlatformAdapter` for TASK-5/6's tests. Full reasoning + rejected alternatives + what was deliberately
+not generalized (moderation, likes, edit/delete, dynamic registry, per-platform custom-fields schema, a
+`maxThreadDepth`-style capability) recorded in `docs/decisions/0006-platform-adapter-boundary.md`. 43 new
+tests (registry resolution, per-adapter native→canonical mapping, fake adapter behavior). Gate green:
+`pnpm format && pnpm lint && pnpm typecheck && pnpm test` (43 tests passing across 6 files).

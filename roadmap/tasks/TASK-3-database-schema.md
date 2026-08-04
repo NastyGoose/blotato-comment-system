@@ -1,7 +1,7 @@
 ---
 id: TASK-3
 title: Design the database schema (posts, accounts, comments, threading)
-status: backlog
+status: done
 priority: high
 depends_on: [TASK-2]
 parent: null
@@ -33,3 +33,17 @@ and threading/ordering is a "decides what a human is shown, and in what order" s
 - Keep platform-specific extras in a typed `metadata jsonb` column rather than sprawling nullable columns.
 - Unique constraint on `(platform, platform_comment_id)` to make sync idempotent.
 - Portable SQL (Supabase = managed Postgres); avoid vendor-only features.
+
+## Result
+
+Delivered `migrations/0001_init.sql` (`social_accounts`, `posts`, `comments`, shared `set_updated_at()`
+trigger) and `docs/schema.md` (Mermaid ERD, per-table rationale, normalization-vs-blob paragraph). Schema
+round-trips `src/domain/types.ts`'s `Comment` exactly, mapping `externalId` ↔ `comments.platform_comment_id`.
+Five structural calls recorded as ADRs in `docs/decisions/`: `CHECK` constraint (not `ENUM`/lookup table) for
+`platform` extensibility (0001); denormalized `account_id`/`platform` onto children, pinned with composite
+foreign keys (0002); reply lifecycle `pending → posted | failed` reconciled with the assumptions doc's
+synchronous-reply stance (0003); threading as a self-join, not a second `comment_replies` table (0004);
+soft-delete via `deleted_at`, no hard deletes (0005). Schema-contract tests in `test/schema.test.ts` run the
+real migration against an embedded Postgres (PGlite) — 12 tests covering the sync-idempotency unique
+constraint, both hot-read orderings, the reply origin/status invariant, and composite-FK integrity. Gate
+green: `pnpm format && pnpm lint && pnpm typecheck && pnpm test` (13 tests passing).

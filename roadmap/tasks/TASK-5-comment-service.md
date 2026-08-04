@@ -1,7 +1,7 @@
 ---
 id: TASK-5
 title: Implement the comment domain service (retrieve + reply)
-status: backlog
+status: done
 priority: high
 depends_on: [TASK-3, TASK-4]
 parent: null
@@ -33,3 +33,18 @@ fake adapter from TASK-4.
 
 - Tests placed per `.claude/skills/test-authoring/SKILL.md` + `rules/shared/unit-test-implementation.md`.
 - Keep the service framework-agnostic so it's trivially unit-testable and re-usable from MCP/n8n later.
+
+## Result
+
+Delivered `src/db/comment.repository.ts` (port interface: `findPostForTenant`/`findCommentForTenant` do the
+404-not-403 tenant join themselves; `upsertPlatformComment`/`findByExternalId`/`setParentCommentId` back the
+sync path; `insertPendingReply`/`markReplyPosted`/`markReplyFailed` are ADR-0003's lifecycle as three explicit
+calls) with a real Postgres implementation (`postgres-comment.repository.ts`, tested against PGlite) and an
+in-memory fake for the service's own tests. `src/services/comment.service.ts` implements both required
+operations, framework-agnostic (no Fastify import). Two structural calls recorded as new ADRs: on-demand sync
+as an internal step of `getCommentsForPost` reconciling the "DB-only read" vs. "on-demand syncComments"
+tension in `docs/assumptions.md`, including two-pass native-parent-id resolution (ADR 0007); and the reply
+idempotency window (fixed 5-minute, injectable clock, explicitly **not** concurrency-safe against truly
+simultaneous identical requests — flagged as a "what's next" item, ADR 0008). 22 new tests (17 service unit
+tests against fakes, 5 repository integration tests against PGlite) on top of the 43 pre-existing. Gate green:
+`pnpm format && pnpm lint && pnpm typecheck && pnpm test` (65 tests passing across 8 files).

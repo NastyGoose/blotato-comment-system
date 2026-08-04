@@ -42,3 +42,27 @@ aren't `done`). A followup outranks its siblings only while its parent is still 
 | TASK-6 | Expose the REST API (Fastify routes, validation, errors) | TASK-5 |
 | TASK-7 | Write the design-decisions doc + AI-usage note | TASK-3, TASK-4, TASK-5, TASK-6 |
 | TASK-8 | README, run instructions, and GitHub submission | TASK-6, TASK-7 |
+| TASK-9 | Add a structured logging mechanism (request logs, correlation ids, redaction) | TASK-5, TASK-6 |
+| TASK-10 | Add OpenAPI/Swagger documentation generated from the existing route schemas | TASK-6 |
+| TASK-11 | Add a few Playwright end-to-end tests against the real HTTP server | TASK-6, TASK-13 |
+| TASK-13 | Wrap the stack in Docker Compose with a real Postgres service | TASK-3, TASK-6 |
+| TASK-14 | Add Husky git hooks enforcing the local gate | TASK-1 |
+| TASK-15 | Add a minimum CI/CD GitHub Actions pipeline | TASK-1 |
+| TASK-12 | Global review pass — highlight areas of improvement across the whole system | TASK-9, TASK-10, TASK-11, TASK-13, TASK-14, TASK-15 |
+| TASK-16 | Fix ambiguous "id" column reference in `findCommentForTenant` against real Postgres | TASK-11 |
+| TASK-17 | Implement sync-detected soft-delete (`deleted_at` on comments no longer seen upstream) | TASK-5 |
+| TASK-18 | Exclude pending replies from `GET .../comments` (or explicitly document their visibility) | TASK-5, TASK-6 |
+| TASK-19 | Gate on-demand sync behind a staleness check instead of running on every `GET` | TASK-5 |
+| TASK-20 | Minify code comments — cut narration, compress what's load-bearing | TASK-17, TASK-18, TASK-19 |
+
+TASK-9–15 are follow-on scope beyond the take-home brief's required four operations (added post-submission-prep,
+not part of the original seed); they don't block TASK-8's remaining GitHub-submission steps unless the human
+decides to fold them into the submission first. TASK-12 (kept last, numbered before its dependencies for
+readability but gated behind all of them) is the closing review pass over everything. TASK-16 is a `followup`
+(`parent: TASK-11`) recorded, not fixed, mid-TASK-11 — a real bug the e2e tier surfaced on first contact with
+real Postgres; see its task file for the root cause. TASK-17, TASK-18, and TASK-19 are `followup`s
+(`parent: TASK-12`) recorded by the global review pass — a documented-but-unimplemented soft-delete behavior, a
+pending-reply visibility gap, and an unconditional (non-stale-gated) on-demand sync, respectively; see their
+task files and `docs/review-notes.md`. TASK-20 is a `seed` task (human-requested, not a followup) sequenced
+after TASK-17–19 so it also covers the code those add — a comment-density pass over `src/`/config only, never
+the docs/ADR/roadmap prose.

@@ -1,0 +1,31 @@
+# Disposable Postgres for the e2e tier / manual testing — everyday dev/unit/integration tests use
+# PGlite instead. App itself isn't containerized (single-package take-home; point DATABASE_URL at
+# this service and run `pnpm dev` locally).
+services:
+  postgres:
+    # 16-alpine: matches Supabase's Postgres major version baseline (15/16-series); no vendor
+    # extensions used, so this is a faithful stand-in.
+    image: postgres:16-alpine
+    container_name: blotato-postgres
+    restart: unless-stopped
+    environment:
+      # Matches .env.example's DATABASE_URL — dev-only placeholders, not real secrets.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: blotato
+    ports:
+      - "5432:5432"
+    volumes:
+      - blotato_postgres_data:/var/lib/postgresql/data
+      # docker-entrypoint-initdb.d: runs every .sql file here alphabetically, but only on a
+      # first init against an empty volume — re-running does not re-apply migrations.
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d blotato"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  blotato_postgres_data:
