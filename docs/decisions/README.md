@@ -30,6 +30,7 @@ script's remote-tag compare-and-swap and task-clone assumptions are exactly the 
 | [0016](0016-sync-staleness-dedicated-column.md) | Sync staleness tracked via a dedicated `posts.last_synced_at` column | TASK-19 |
 | [0017](0017-sync-detected-soft-delete-implementation.md) | Sync-detected soft-delete: a single set-based `UPDATE`, scoped and gated correctly | TASK-17 |
 | [0018](0018-exclude-pending-replies-from-listing.md) | `listCommentsForPost` excludes `pending` replies, not just `failed` ones | TASK-18 |
+| [0019](0019-kysely-query-builder.md) | Kysely as the query builder, not raw SQL strings or a full ORM | TASK-23 |
 
 ## Adding an ADR
 

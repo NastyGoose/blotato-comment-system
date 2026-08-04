@@ -1,3 +1,5 @@
+import type { Kysely, Selectable } from 'kysely';
+import { sql } from 'kysely';
 import { CommentOrigin, ReplyStatus } from './comment.repository.js';
 import type {
   CommentRecord,
@@ -9,50 +11,16 @@ import type {
   PostRecord,
   UpsertPlatformCommentInput,
 } from './comment.repository.js';
+import type { Database } from './database.js';
 
-/** Minimal subset of `pg.Pool` — lets this implementation run against PGlite in tests and a real `Pool` in production. */
-export interface Queryable {
-  query<T extends object = Record<string, unknown>>(
-    text: string,
-    params?: unknown[],
-  ): Promise<{ rows: T[] }>;
-}
-
-interface CommentRow {
-  id: string;
-  post_id: string;
-  account_id: string;
-  platform: string;
-  parent_comment_id: string | null;
-  author_name: string;
-  text: string;
-  platform_comment_id: string | null;
-  platform_created_at: string | null;
-  created_at: string;
-  metadata: Record<string, unknown>;
-  origin: CommentOrigin;
-  reply_status: ReplyStatus | null;
-  deleted_at: string | null;
-}
-
-const COMMENT_COLUMNS = `
-  id, post_id, account_id, platform, parent_comment_id, author_name, text,
-  platform_comment_id, platform_created_at, created_at, metadata, origin,
-  reply_status, deleted_at
-`;
-
-// `COMMENT_COLUMNS`, `c.`-qualified — comments and social_accounts share 4 column names; an unqualified
-// join select is rejected by Postgres as ambiguous (42702).
-const QUALIFIED_COMMENT_COLUMNS = COMMENT_COLUMNS.split(',')
-  .map((column) => `c.${column.trim()}`)
-  .join(', ');
+type CommentRow = Selectable<Database['comments']>;
 
 function toCommentRecord(row: CommentRow): CommentRecord {
   return {
     id: row.id,
     postId: row.post_id,
     accountId: row.account_id,
-    platform: row.platform as CommentRecord['platform'],
+    platform: row.platform,
     parentCommentId: row.parent_comment_id,
     authorName: row.author_name,
     text: row.text,
@@ -66,67 +34,73 @@ function toCommentRecord(row: CommentRow): CommentRecord {
   };
 }
 
-/** Postgres-backed `CommentRepository` — hand-written SQL kept portable across Postgres/Supabase/PGlite. */
+/** Postgres-backed `CommentRepository`, built on Kysely — a type-safe query builder, not an ORM (no active-record models, no implicit loading). Emits plain, portable Postgres SQL. */
 export function createPostgresCommentRepository(
-  db: Queryable,
+  db: Kysely<Database>,
 ): CommentRepository {
   return {
     async findPostForTenant(postId, tenantId) {
-      const result = await db.query<{
-        id: string;
-        account_id: string;
-        platform: string;
-        platform_post_id: string;
-        last_synced_at: string | null;
-      }>(
-        `select p.id, p.account_id, p.platform, p.platform_post_id, p.last_synced_at
-         from posts p
-         join social_accounts a on a.id = p.account_id
-         where p.id = $1 and a.tenant_id = $2
-           and p.deleted_at is null and a.deleted_at is null`,
-        [postId, tenantId],
-      );
-      const row = result.rows[0];
+      const row = await db
+        .selectFrom('posts as p')
+        .innerJoin('social_accounts as a', 'a.id', 'p.account_id')
+        .select([
+          'p.id',
+          'p.account_id as accountId',
+          'p.platform',
+          'p.platform_post_id as platformPostId',
+          'p.last_synced_at as lastSyncedAt',
+        ])
+        .where('p.id', '=', postId)
+        .where('a.tenant_id', '=', tenantId)
+        .where('p.deleted_at', 'is', null)
+        .where('a.deleted_at', 'is', null)
+        .executeTakeFirst();
       if (!row) return null;
       const record: PostRecord = {
         id: row.id,
-        accountId: row.account_id,
-        platform: row.platform as PostRecord['platform'],
-        platformPostId: row.platform_post_id,
-        lastSyncedAt: row.last_synced_at,
+        accountId: row.accountId,
+        platform: row.platform,
+        platformPostId: row.platformPostId,
+        lastSyncedAt: row.lastSyncedAt,
       };
       return record;
     },
 
     async markPostSynced(postId: string, syncedAt: string) {
-      await db.query('update posts set last_synced_at = $2 where id = $1', [
-        postId,
-        syncedAt,
-      ]);
+      await db
+        .updateTable('posts')
+        .set({ last_synced_at: syncedAt })
+        .where('id', '=', postId)
+        .execute();
     },
 
     async findCommentForTenant(commentId, tenantId) {
-      const result = await db.query<CommentRow>(
-        `select ${QUALIFIED_COMMENT_COLUMNS}
-         from comments c
-         join social_accounts a on a.id = c.account_id
-         where c.id = $1 and a.tenant_id = $2
-           and c.deleted_at is null and a.deleted_at is null
-           and (c.reply_status is null or c.reply_status <> '${ReplyStatus.Failed}')`,
-        [commentId, tenantId],
-      );
-      const row = result.rows[0];
+      const row = await db
+        .selectFrom('comments as c')
+        .innerJoin('social_accounts as a', 'a.id', 'c.account_id')
+        .selectAll('c')
+        .where('c.id', '=', commentId)
+        .where('a.tenant_id', '=', tenantId)
+        .where('c.deleted_at', 'is', null)
+        .where('a.deleted_at', 'is', null)
+        .where((eb) =>
+          eb.or([
+            eb('c.reply_status', 'is', null),
+            eb('c.reply_status', '<>', ReplyStatus.Failed),
+          ]),
+        )
+        .executeTakeFirst();
       return row ? toCommentRecord(row) : null;
     },
 
     async findByExternalId(platform, externalId) {
-      const result = await db.query<CommentRow>(
-        `select ${COMMENT_COLUMNS}
-         from comments
-         where platform = $1 and platform_comment_id = $2 and deleted_at is null`,
-        [platform, externalId],
-      );
-      const row = result.rows[0];
+      const row = await db
+        .selectFrom('comments')
+        .selectAll()
+        .where('platform', '=', platform)
+        .where('platform_comment_id', '=', externalId)
+        .where('deleted_at', 'is', null)
+        .executeTakeFirst();
       return row ? toCommentRecord(row) : null;
     },
 
@@ -134,43 +108,50 @@ export function createPostgresCommentRepository(
       postId: string,
       opts: ListCommentsForPostOptions,
     ) {
-      const result = await db.query<CommentRow>(
-        `select ${COMMENT_COLUMNS}
-         from comments
-         where post_id = $1 and deleted_at is null
-           and (reply_status is null or reply_status = '${ReplyStatus.Posted}')
-         order by platform_created_at nulls last, id
-         limit $2 offset $3`,
-        [postId, opts.limit, opts.offset],
-      );
-      return result.rows.map(toCommentRecord);
+      const rows = await db
+        .selectFrom('comments')
+        .selectAll()
+        .where('post_id', '=', postId)
+        .where('deleted_at', 'is', null)
+        .where((eb) =>
+          eb.or([
+            eb('reply_status', 'is', null),
+            eb('reply_status', '=', ReplyStatus.Posted),
+          ]),
+        )
+        .orderBy('platform_created_at', (ob) => ob.asc().nullsLast())
+        .orderBy('id')
+        .limit(opts.limit)
+        .offset(opts.offset)
+        .execute();
+      return rows.map(toCommentRecord);
     },
 
     async upsertPlatformComment(input: UpsertPlatformCommentInput) {
-      const result = await db.query<CommentRow>(
-        `insert into comments
-           (post_id, account_id, platform, author_name, text, metadata,
-            platform_comment_id, platform_created_at, origin)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, '${CommentOrigin.Platform}')
-         on conflict (platform, platform_comment_id) do update set
-           author_name = excluded.author_name,
-           text = excluded.text,
-           metadata = excluded.metadata,
-           platform_created_at = excluded.platform_created_at,
-           deleted_at = null
-         returning ${COMMENT_COLUMNS}`,
-        [
-          input.postId,
-          input.accountId,
-          input.platform,
-          input.authorName,
-          input.text,
-          input.metadata,
-          input.externalId,
-          input.platformCreatedAt,
-        ],
-      );
-      const row = result.rows[0];
+      const row = await db
+        .insertInto('comments')
+        .values({
+          post_id: input.postId,
+          account_id: input.accountId,
+          platform: input.platform,
+          author_name: input.authorName,
+          text: input.text,
+          metadata: input.metadata,
+          platform_comment_id: input.externalId,
+          platform_created_at: input.platformCreatedAt,
+          origin: CommentOrigin.Platform,
+        })
+        .onConflict((oc) =>
+          oc.columns(['platform', 'platform_comment_id']).doUpdateSet((eb) => ({
+            author_name: eb.ref('excluded.author_name'),
+            text: eb.ref('excluded.text'),
+            metadata: eb.ref('excluded.metadata'),
+            platform_created_at: eb.ref('excluded.platform_created_at'),
+            deleted_at: null,
+          })),
+        )
+        .returningAll()
+        .executeTakeFirst();
       if (!row) {
         throw new Error('upsertPlatformComment: insert returned no row');
       }
@@ -178,53 +159,58 @@ export function createPostgresCommentRepository(
     },
 
     async setParentCommentId(id, parentCommentId) {
-      await db.query(
-        'update comments set parent_comment_id = $2 where id = $1',
-        [id, parentCommentId],
-      );
+      await db
+        .updateTable('comments')
+        .set({ parent_comment_id: parentCommentId })
+        .where('id', '=', id)
+        .execute();
     },
 
     async softDeleteMissingComments(postId, seenExternalIds) {
-      await db.query(
-        `update comments
-         set deleted_at = now()
-         where post_id = $1 and origin = '${CommentOrigin.Platform}' and deleted_at is null
-           and not (platform_comment_id = any($2::text[]))`,
-        [postId, seenExternalIds],
-      );
+      await db
+        .updateTable('comments')
+        .set({ deleted_at: sql`now()` })
+        .where('post_id', '=', postId)
+        .where('origin', '=', CommentOrigin.Platform)
+        .where('deleted_at', 'is', null)
+        .where(
+          sql<boolean>`not (platform_comment_id = any(${seenExternalIds}::text[]))`,
+        )
+        .execute();
     },
 
     async findRecentReply(input: FindRecentReplyInput) {
-      const result = await db.query<CommentRow>(
-        `select ${COMMENT_COLUMNS}
-         from comments
-         where origin = '${CommentOrigin.Reply}' and account_id = $1 and parent_comment_id = $2
-           and text = $3 and reply_status in ('${ReplyStatus.Pending}', '${ReplyStatus.Posted}')
-           and created_at >= $4 and deleted_at is null
-         order by created_at desc
-         limit 1`,
-        [input.accountId, input.parentCommentId, input.text, input.since],
-      );
-      const row = result.rows[0];
+      const row = await db
+        .selectFrom('comments')
+        .selectAll()
+        .where('origin', '=', CommentOrigin.Reply)
+        .where('account_id', '=', input.accountId)
+        .where('parent_comment_id', '=', input.parentCommentId)
+        .where('text', '=', input.text)
+        .where('reply_status', 'in', [ReplyStatus.Pending, ReplyStatus.Posted])
+        .where('created_at', '>=', input.since)
+        .where('deleted_at', 'is', null)
+        .orderBy('created_at', 'desc')
+        .limit(1)
+        .executeTakeFirst();
       return row ? toCommentRecord(row) : null;
     },
 
     async insertPendingReply(input: InsertPendingReplyInput) {
-      const result = await db.query<CommentRow>(
-        `insert into comments
-           (post_id, account_id, platform, parent_comment_id, author_name, text,
-            origin, reply_status)
-         values ($1, $2, $3, $4, '', $5, '${CommentOrigin.Reply}', '${ReplyStatus.Pending}')
-         returning ${COMMENT_COLUMNS}`,
-        [
-          input.postId,
-          input.accountId,
-          input.platform,
-          input.parentCommentId,
-          input.text,
-        ],
-      );
-      const row = result.rows[0];
+      const row = await db
+        .insertInto('comments')
+        .values({
+          post_id: input.postId,
+          account_id: input.accountId,
+          platform: input.platform,
+          parent_comment_id: input.parentCommentId,
+          author_name: '',
+          text: input.text,
+          origin: CommentOrigin.Reply,
+          reply_status: ReplyStatus.Pending,
+        })
+        .returningAll()
+        .executeTakeFirst();
       if (!row) {
         throw new Error('insertPendingReply: insert returned no row');
       }
@@ -232,24 +218,18 @@ export function createPostgresCommentRepository(
     },
 
     async markReplyPosted(id: string, input: MarkReplyPostedInput) {
-      const result = await db.query<CommentRow>(
-        `update comments
-         set reply_status = '${ReplyStatus.Posted}',
-             platform_comment_id = $2,
-             platform_created_at = $3,
-             author_name = $4,
-             metadata = $5
-         where id = $1
-         returning ${COMMENT_COLUMNS}`,
-        [
-          id,
-          input.externalId,
-          input.platformCreatedAt,
-          input.authorName,
-          input.metadata,
-        ],
-      );
-      const row = result.rows[0];
+      const row = await db
+        .updateTable('comments')
+        .set({
+          reply_status: ReplyStatus.Posted,
+          platform_comment_id: input.externalId,
+          platform_created_at: input.platformCreatedAt,
+          author_name: input.authorName,
+          metadata: input.metadata,
+        })
+        .where('id', '=', id)
+        .returningAll()
+        .executeTakeFirst();
       if (!row) {
         throw new Error(`markReplyPosted: no comment with id "${id}"`);
       }
@@ -257,10 +237,11 @@ export function createPostgresCommentRepository(
     },
 
     async markReplyFailed(id: string) {
-      await db.query(
-        `update comments set reply_status = '${ReplyStatus.Failed}' where id = $1`,
-        [id],
-      );
+      await db
+        .updateTable('comments')
+        .set({ reply_status: ReplyStatus.Failed })
+        .where('id', '=', id)
+        .execute();
     },
   };
 }

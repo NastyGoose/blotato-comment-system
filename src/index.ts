@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
 import Fastify from 'fastify';
+import { Kysely, PostgresDialect } from 'kysely';
 import { loadEnv } from './config/env.js';
+import type { Database } from './db/database.js';
 import { createPool } from './db/pool.js';
 import { createPostgresCommentRepository } from './db/postgres-comment.repository.js';
 import { registerCommentRoutes } from './routes/comments.route.js';
@@ -116,7 +118,8 @@ async function main(): Promise<void> {
   }
 
   const pool = createPool(env.databaseUrl);
-  const repository = createPostgresCommentRepository(pool);
+  const db = new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
+  const repository = createPostgresCommentRepository(db);
   const commentService = createCommentService({ repository, logger: app.log });
 
   await registerCommentRoutes(app, {
