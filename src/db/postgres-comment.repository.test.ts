@@ -2,7 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
+import { Kysely, PGliteDialect } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Database } from './database.js';
 import { createPostgresCommentRepository } from './postgres-comment.repository.js';
 
 /** Integration coverage for the real repository against PGlite — proves the SQL against the real schema, not branching logic (covered by the service's fake-backed unit tests). */
@@ -21,6 +23,7 @@ const migrationPaths = [
 ];
 
 let db: PGlite;
+let kyselyDb: Kysely<Database>;
 
 beforeEach(async () => {
   db = new PGlite();
@@ -28,10 +31,13 @@ beforeEach(async () => {
     const migration = await readFile(migrationPath, 'utf8');
     await db.exec(migration);
   }
+  kyselyDb = new Kysely<Database>({
+    dialect: new PGliteDialect({ pglite: db }),
+  });
 });
 
 afterEach(async () => {
-  await db.close();
+  await kyselyDb.destroy();
 });
 
 async function seedAccountAndPost() {
@@ -58,7 +64,7 @@ async function seedAccountAndPost() {
 describe('createPostgresCommentRepository', () => {
   it('should resolve a post scoped to its tenant, and reject a different tenant', async () => {
     const { tenantId, accountId, postId } = await seedAccountAndPost();
-    const repository = createPostgresCommentRepository(db);
+    const repository = createPostgresCommentRepository(kyselyDb);
 
     const found = await repository.findPostForTenant(postId, tenantId);
     expect(found).toEqual({
@@ -78,7 +84,7 @@ describe('createPostgresCommentRepository', () => {
 
   it('should stamp and surface a post’s last-synced-at via markPostSynced', async () => {
     const { tenantId, postId } = await seedAccountAndPost();
-    const repository = createPostgresCommentRepository(db);
+    const repository = createPostgresCommentRepository(kyselyDb);
 
     await repository.markPostSynced(postId, '2026-01-01T00:05:00.000Z');
 
@@ -90,7 +96,7 @@ describe('createPostgresCommentRepository', () => {
 
   it('should upsert a platform comment idempotently on (platform, externalId)', async () => {
     const { accountId, postId } = await seedAccountAndPost();
-    const repository = createPostgresCommentRepository(db);
+    const repository = createPostgresCommentRepository(kyselyDb);
 
     const first = await repository.upsertPlatformComment({
       postId,
@@ -125,7 +131,7 @@ describe('createPostgresCommentRepository', () => {
 
   it('should run the pending → posted reply lifecycle and support the dedupe lookup', async () => {
     const { accountId, postId } = await seedAccountAndPost();
-    const repository = createPostgresCommentRepository(db);
+    const repository = createPostgresCommentRepository(kyselyDb);
     const parent = await repository.upsertPlatformComment({
       postId,
       accountId,
@@ -167,7 +173,7 @@ describe('createPostgresCommentRepository', () => {
 
   it('should exclude a failed reply from the dedupe lookup and from listCommentsForPost', async () => {
     const { accountId, postId } = await seedAccountAndPost();
-    const repository = createPostgresCommentRepository(db);
+    const repository = createPostgresCommentRepository(kyselyDb);
     const parent = await repository.upsertPlatformComment({
       postId,
       accountId,
@@ -204,7 +210,7 @@ describe('createPostgresCommentRepository', () => {
 
   it('should exclude a still-pending reply from listCommentsForPost', async () => {
     const { accountId, postId } = await seedAccountAndPost();
-    const repository = createPostgresCommentRepository(db);
+    const repository = createPostgresCommentRepository(kyselyDb);
     const parent = await repository.upsertPlatformComment({
       postId,
       accountId,
@@ -233,7 +239,7 @@ describe('createPostgresCommentRepository', () => {
 
   it('should resolve a native parent id via findByExternalId and set the surrogate parentCommentId', async () => {
     const { accountId, postId } = await seedAccountAndPost();
-    const repository = createPostgresCommentRepository(db);
+    const repository = createPostgresCommentRepository(kyselyDb);
     const parent = await repository.upsertPlatformComment({
       postId,
       accountId,
@@ -273,7 +279,7 @@ describe('createPostgresCommentRepository', () => {
   describe('softDeleteMissingComments', () => {
     it('should soft-delete a platform comment whose externalId is absent from the seen batch', async () => {
       const { accountId, postId } = await seedAccountAndPost();
-      const repository = createPostgresCommentRepository(db);
+      const repository = createPostgresCommentRepository(kyselyDb);
       await repository.upsertPlatformComment({
         postId,
         accountId,
@@ -314,7 +320,7 @@ describe('createPostgresCommentRepository', () => {
 
     it('should never soft-delete a reply-origin row even when its externalId is absent from the seen batch', async () => {
       const { accountId, postId } = await seedAccountAndPost();
-      const repository = createPostgresCommentRepository(db);
+      const repository = createPostgresCommentRepository(kyselyDb);
       const parent = await repository.upsertPlatformComment({
         postId,
         accountId,
@@ -357,7 +363,7 @@ describe('createPostgresCommentRepository', () => {
 
     it('should un-delete a comment that reappears in a later sync after being soft-deleted', async () => {
       const { accountId, postId } = await seedAccountAndPost();
-      const repository = createPostgresCommentRepository(db);
+      const repository = createPostgresCommentRepository(kyselyDb);
       const comment = await repository.upsertPlatformComment({
         postId,
         accountId,
@@ -404,7 +410,7 @@ describe('createPostgresCommentRepository', () => {
       // character) made the INSERT fail outright with "index row size ... exceeds btree version 4
       // maximum 2704" (migrations/0003_reply_dedupe_index_drop_text.sql).
       const { accountId, postId } = await seedAccountAndPost();
-      const repository = createPostgresCommentRepository(db);
+      const repository = createPostgresCommentRepository(kyselyDb);
       const parent = await repository.upsertPlatformComment({
         postId,
         accountId,
@@ -445,7 +451,7 @@ describe('createPostgresCommentRepository', () => {
 
     it('should exclude a soft-deleted reply from the dedupe lookup', async () => {
       const { accountId, postId } = await seedAccountAndPost();
-      const repository = createPostgresCommentRepository(db);
+      const repository = createPostgresCommentRepository(kyselyDb);
       const parent = await repository.upsertPlatformComment({
         postId,
         accountId,
@@ -490,7 +496,7 @@ describe('createPostgresCommentRepository', () => {
      */
     it('should find a comment scoped to its tenant', async () => {
       const { tenantId, accountId, postId } = await seedAccountAndPost();
-      const repository = createPostgresCommentRepository(db);
+      const repository = createPostgresCommentRepository(kyselyDb);
       const comment = await repository.upsertPlatformComment({
         postId,
         accountId,
@@ -508,7 +514,7 @@ describe('createPostgresCommentRepository', () => {
 
     it('should return null for a comment scoped to a different tenant', async () => {
       const { accountId, postId } = await seedAccountAndPost();
-      const repository = createPostgresCommentRepository(db);
+      const repository = createPostgresCommentRepository(kyselyDb);
       const comment = await repository.upsertPlatformComment({
         postId,
         accountId,
@@ -529,7 +535,7 @@ describe('createPostgresCommentRepository', () => {
 
     it('should return null for a soft-deleted comment', async () => {
       const { tenantId, accountId, postId } = await seedAccountAndPost();
-      const repository = createPostgresCommentRepository(db);
+      const repository = createPostgresCommentRepository(kyselyDb);
       const comment = await repository.upsertPlatformComment({
         postId,
         accountId,
@@ -550,7 +556,7 @@ describe('createPostgresCommentRepository', () => {
 
     it('should return null for a reply with reply_status = failed', async () => {
       const { tenantId, accountId, postId } = await seedAccountAndPost();
-      const repository = createPostgresCommentRepository(db);
+      const repository = createPostgresCommentRepository(kyselyDb);
       const parent = await repository.upsertPlatformComment({
         postId,
         accountId,

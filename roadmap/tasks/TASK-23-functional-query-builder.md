@@ -1,7 +1,7 @@
 ---
 id: TASK-23
 title: Replace raw SQL strings in the repository layer with a functional/type-safe query builder
-status: backlog
+status: done
 priority: medium
 depends_on: [TASK-21, TASK-22]
 parent: null
@@ -59,3 +59,25 @@ required"). This task exercises the query-builder branch of that original either
   whether to keep it (e.g. the builder may still want a raw `pg.Pool` underneath) or remove it, and state
   which.
 - Per the new branch/PR convention, lands as its own `feature/TASK-23-*` branch and PR.
+
+## Result
+
+Every query in `postgres-comment.repository.ts` rewritten through Kysely, against a new `Database` interface
+(`src/db/database.ts`) that reuses TASK-22's consolidated `Platform`/`CommentOrigin`/`ReplyStatus` types
+rather than a third parallel definition. The hand-maintained `CommentRow` interface and the
+`COMMENT_COLUMNS`/`QUALIFIED_COMMENT_COLUMNS` string constants (TASK-16's join-ambiguity fix) are gone —
+`CommentRow` is now `Selectable<Database['comments']>`, and `.selectAll('c')`'s table-scoping solves the
+original join-ambiguity problem structurally instead of via a hand-maintained qualified-column list. The
+`CommentRepository` port interface is unchanged; `fake-comment.repository.ts` untouched (no SQL). One query
+(`softDeleteMissingComments`'s `= ANY(...)`) stays a raw `sql` fragment inside the builder chain — Kysely has
+no first-class equivalent, and dropping to raw SQL for that one predicate is the pragmatic choice over
+fighting the builder. Recorded as ADR 0019.
+
+**Orchestrator independently verified both gates** (not just the subagent's self-report): local gate green
+(102 tests, zero assertion changes) and `pnpm test:e2e` green (4/4, real dockerized Postgres) — spot-checked
+`upsertPlatformComment` and `findRecentReply` directly against the original hand-written SQL and confirmed
+faithful translation (ON CONFLICT semantics, the TASK-21 index fix, the TASK-17 soft-delete scoping all
+preserved exactly). The subagent's e2e run separately caught and correctly diagnosed a stale pre-existing
+Docker volume (only initialized against migration 0001, missing 0002/0003's columns) as an environmental
+issue unrelated to the rewrite — traced it down rather than assuming a code bug, removed the stale volume,
+re-verified clean.
