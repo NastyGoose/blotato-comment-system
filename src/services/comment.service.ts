@@ -16,14 +16,11 @@ export const DEFAULT_LIMIT = 20;
 export const MAX_LIMIT = 100;
 export const DEFAULT_OFFSET = 0;
 
-/**
- * How long a `(accountId, parentCommentId, text)` match short-circuits a
- * retry instead of posting again — see `docs/assumptions.md` "Reply
- * semantics" and ADR 0003. Kept internal (not caller-configurable): the
- * window is an implementation detail of the dedupe mechanism, not a policy a
- * consumer should be able to widen or shrink per call.
- */
+/** Reply dedupe window for an (accountId, parentCommentId, text) match — see ADR 0003. */
 const REPLY_DEDUPE_WINDOW_MS = 5 * 60 * 1000;
+
+/** Sync cache freshness window before `getCommentsForPost` re-fetches from the adapter — see ADR 0007. */
+const SYNC_FRESHNESS_MS = 60 * 1000;
 
 export interface GetCommentsForPostOptions {
   /** Caller's tenant, resolved from `blotato-api-key` upstream of this layer. */
@@ -36,11 +33,7 @@ export interface ReplyToCommentOptions {
   tenantId: string;
 }
 
-/**
- * Minimal structural subset of pino's own call signature (`obj, msg`) — kept
- * local so the service never imports Fastify/pino directly (root `CLAUDE.md`
- * layering); the real `app.log` (TASK-9) satisfies this without adapting.
- */
+/** Structural subset of pino's call signature — kept local so the service doesn't import Fastify/pino directly. */
 export interface Logger {
   info(fields: Record<string, unknown>, msg: string): void;
   warn(fields: Record<string, unknown>, msg: string): void;
@@ -60,6 +53,8 @@ export interface CommentServiceDeps {
   /** Injectable clock for deterministic idempotency-window tests. */
   now?: () => Date;
   replyDedupeWindowMs?: number;
+  /** Injectable staleness window for deterministic sync-gate tests; defaults to `SYNC_FRESHNESS_MS`. */
+  syncFreshnessMs?: number;
   /** Defaults to a no-op — tests and callers that don't care about logs never need to supply one. */
   logger?: Logger;
 }
@@ -85,8 +80,7 @@ function toComment(record: CommentRecord): Comment {
     parentCommentId: record.parentCommentId,
     authorName: record.authorName,
     text: record.text,
-    // platform_created_at is only null for a pending reply a crash left
-    // unconfirmed (see ADR 0003) — created_at is the best available stand-in.
+    // platform_created_at is null only for a crash-orphaned pending reply (ADR 0003); created_at stands in.
     createdAt: record.platformCreatedAt ?? record.createdAt,
     externalId: record.externalId ?? '',
     metadata: record.metadata,
@@ -105,15 +99,8 @@ function validatePagination(limit: number, offset: number): void {
 }
 
 /**
- * Resolves each fetched comment's `metadata.nativeParentId` (the platform's
- * native parent comment id — see `AdapterComment`'s doc) to our surrogate
- * `parentCommentId`, per ADR 0006: the adapter cannot do this itself, only
- * the service can, by looking up `platform_comment_id`.
- *
- * Two passes because a batch can contain a reply before its parent in
- * fetch order: upserting first (parent pointer left untouched) guarantees
- * every row has a surrogate id before any lookup runs, so resolution order
- * within the batch never matters.
+ * Resolves each comment's native parent id to our surrogate `parentCommentId` (ADR 0006).
+ * Two passes: upsert all first, since a batch can contain a reply before its parent.
  */
 async function syncComments(
   repository: CommentRepository,
@@ -150,22 +137,29 @@ async function syncComments(
       await repository.setParentCommentId(id, parent.id);
     }
   }
+
+  await repository.softDeleteMissingComments(
+    postId,
+    fetched.map((comment) => comment.externalId),
+  );
 }
 
-/**
- * Builds the comment domain service. `getCommentsForPost` always answers
- * from the DB (`docs/assumptions.md` "Sync model"), but first runs an
- * on-demand sync as an internal step when the platform supports it — the
- * caller only ever observes a DB-backed read; the DB is just kept warm by
- * the same call. See the TASK-5 dispatch report for the full resolution.
- */
+/** Builds the comment domain service; `getCommentsForPost` reads from the DB, syncing first if stale (ADR 0007). */
 export function createCommentService(deps: CommentServiceDeps): CommentService {
   const { repository } = deps;
   const resolvePlatformAdapter =
     deps.resolvePlatformAdapter ?? getPlatformAdapter;
   const now = deps.now ?? (() => new Date());
   const dedupeWindowMs = deps.replyDedupeWindowMs ?? REPLY_DEDUPE_WINDOW_MS;
+  const syncFreshnessMs = deps.syncFreshnessMs ?? SYNC_FRESHNESS_MS;
   const logger = deps.logger ?? noopLogger;
+
+  function isSyncStale(lastSyncedAt: string | null): boolean {
+    if (lastSyncedAt === null) return true;
+    return (
+      now().getTime() - new Date(lastSyncedAt).getTime() >= syncFreshnessMs
+    );
+  }
 
   async function getCommentsForPost(
     postId: string,
@@ -181,7 +175,7 @@ export function createCommentService(deps: CommentServiceDeps): CommentService {
     }
 
     const adapter = resolvePlatformAdapter(post.platform);
-    if (adapter.capabilities.getComments) {
+    if (adapter.capabilities.getComments && isSyncStale(post.lastSyncedAt)) {
       try {
         const fetched = await adapter.getComments(
           post.platformPostId,
@@ -194,6 +188,7 @@ export function createCommentService(deps: CommentServiceDeps): CommentService {
           post.platform,
           fetched,
         );
+        await repository.markPostSynced(post.id, now().toISOString());
         logger.info(
           { postId: post.id, platform: post.platform, synced: fetched.length },
           'comment sync succeeded',

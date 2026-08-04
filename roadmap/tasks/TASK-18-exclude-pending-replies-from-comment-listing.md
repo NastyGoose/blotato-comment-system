@@ -1,13 +1,13 @@
 ---
 id: TASK-18
 title: Exclude pending replies from GET .../comments (or explicitly document their visibility)
-status: backlog
+status: done
 priority: high
 depends_on: [TASK-5, TASK-6]
 parent: TASK-12
 origin: followup
 created: 2026-08-03
-updated: 2026-08-03
+updated: 2026-08-04
 ---
 
 ## Goal
@@ -53,3 +53,14 @@ gap shipped silently.
   a different failure mode.
 - `priority: high` (unlike most followups) because it's a real, currently-shipping data-quality/correctness
   issue on one of the two required operations, not a hypothetical.
+
+## Result
+
+Chose (a): excludes `reply_status = 'pending'` from `listCommentsForPost` in both repositories (`reply_status
+is null or reply_status = 'posted'`), matching ADR 0003's existing invisibility claim literally rather than
+widening the API surface to expose in-flight state. `findCommentForTenant` (target resolution, not a listing)
+and `findRecentReply` (the idempotency lookup, which needs to see `pending` rows to work at all) were
+deliberately left untouched — both reasoned through explicitly, not just left alone. Two new pinning tests
+(PGlite repository tier + fake-backed service tier). Recorded as ADR 0018; ADR 0003's addendum updated to
+point at it as closed. Gate green: `pnpm format && pnpm lint && pnpm typecheck && pnpm test` (101 tests
+passing across 10 files).

@@ -23,6 +23,7 @@ export interface FakePostSeed {
   platform: Platform;
   platformPostId: string;
   deletedAt?: string | null;
+  lastSyncedAt?: string | null;
 }
 
 /** Everything a seeded comment needs; anything omitted gets a sensible default. */
@@ -34,13 +35,7 @@ export type FakeCommentSeed = Partial<
   replyStatus?: 'pending' | 'posted' | 'failed' | null;
 };
 
-/**
- * In-memory `CommentRepository` — the fake half of the port, mirroring
- * `FakePlatformAdapter`'s role for the platform boundary. Models all three
- * tables (`social_accounts`, `posts`, `comments`) internally, since the real
- * repository's tenant-scoping reads join across them (see
- * `comment.repository.ts`'s port doc).
- */
+/** In-memory `CommentRepository` — models all three tables (`social_accounts`, `posts`, `comments`) since the real tenant-scoping reads join across them. */
 export class FakeCommentRepository implements CommentRepository {
   private readonly accounts = new Map<string, FakeAccountSeed>();
   private readonly posts = new Map<string, FakePostSeed>();
@@ -88,6 +83,11 @@ export class FakeCommentRepository implements CommentRepository {
     return record.replyStatus === null || record.replyStatus !== 'failed';
   }
 
+  /** Stricter than `isVisibleReply`: also excludes still-pending replies, whose fields are placeholders (ADR 0003). */
+  private isListedReply(record: CommentRecord): boolean {
+    return record.replyStatus === null || record.replyStatus === 'posted';
+  }
+
   async findPostForTenant(
     postId: string,
     tenantId: string,
@@ -103,7 +103,14 @@ export class FakeCommentRepository implements CommentRepository {
       accountId: post.accountId,
       platform: post.platform,
       platformPostId: post.platformPostId,
+      lastSyncedAt: post.lastSyncedAt ?? null,
     };
+  }
+
+  async markPostSynced(postId: string, syncedAt: string): Promise<void> {
+    const post = this.posts.get(postId);
+    if (!post) return;
+    this.posts.set(postId, { ...post, lastSyncedAt: syncedAt });
   }
 
   async findCommentForTenant(
@@ -145,7 +152,7 @@ export class FakeCommentRepository implements CommentRepository {
         (record) =>
           record.postId === postId &&
           !record.deletedAt &&
-          this.isVisibleReply(record),
+          this.isListedReply(record),
       )
       .sort((a, b) => {
         const aTime = a.platformCreatedAt;
@@ -207,6 +214,24 @@ export class FakeCommentRepository implements CommentRepository {
     this.comments.set(id, { ...record, parentCommentId });
   }
 
+  async softDeleteMissingComments(
+    postId: string,
+    seenExternalIds: string[],
+  ): Promise<void> {
+    const seen = new Set(seenExternalIds);
+    const deletedAt = this.now().toISOString();
+    for (const record of this.comments.values()) {
+      if (
+        record.postId === postId &&
+        record.origin === 'platform' &&
+        !record.deletedAt &&
+        (record.externalId === null || !seen.has(record.externalId))
+      ) {
+        this.comments.set(record.id, { ...record, deletedAt });
+      }
+    }
+  }
+
   async findRecentReply(
     input: FindRecentReplyInput,
   ): Promise<CommentRecord | null> {
@@ -214,6 +239,7 @@ export class FakeCommentRepository implements CommentRepository {
       .filter(
         (record) =>
           record.origin === 'reply' &&
+          !record.deletedAt &&
           record.accountId === input.accountId &&
           record.parentCommentId === input.parentCommentId &&
           record.text === input.text &&

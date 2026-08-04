@@ -1,13 +1,13 @@
 ---
 id: TASK-19
 title: Gate on-demand sync behind a staleness check instead of running on every GET
-status: backlog
+status: done
 priority: high
 depends_on: [TASK-5]
 parent: TASK-12
 origin: followup
 created: 2026-08-03
-updated: 2026-08-03
+updated: 2026-08-04
 ---
 
 ## Goal
@@ -53,3 +53,16 @@ gap shipped silently.
 - Out of scope for this task: a proactive backfill/cron (already named as a separate "what we'd do next" item
   in `docs/design-decisions.md` §7) — this task is about not re-syncing an already-warm cache, not about
   keeping a never-read post warm.
+
+## Result
+
+Added `posts.last_synced_at` (`migrations/0002_posts_last_synced_at.sql`, additive) — a dedicated column
+rather than deriving from `comments` timestamps, since a derived value would conflate reply-posting time with
+sync time and could never move for a post whose sync legitimately returns zero comments. Stamped via a new
+`markPostSynced` repository method after every completed sync (implemented identically in both real and fake
+repositories). `getCommentsForPost` skips the adapter call when synced within `SYNC_FRESHNESS_MS` (1 minute
+default, injectable like `REPLY_DEDUPE_WINDOW_MS`); `null` (never synced) is always stale. Recorded as ADR
+0016; ADR 0007's addendum updated to point at it as closed rather than left open. `docs/schema.md` updated
+for the new column in the same change, avoiding the exact doc-drift class this whole followup chain exists to
+catch. 5 new tests (4 service-tier staleness scenarios, 1 repository-tier `markPostSynced` round-trip). Gate
+green: `pnpm format && pnpm lint && pnpm typecheck && pnpm test` (91 tests passing across 10 files).

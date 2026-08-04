@@ -1,8 +1,9 @@
 # Database schema
 
 Backs the comment system: retrieving comments for a published post and replying to a comment, across the 9
-supported platforms. DDL lives in [`migrations/0001_init.sql`](../migrations/0001_init.sql); this doc explains
-the shape and the reasoning. Builds directly on the positions already taken in
+supported platforms. DDL lives in [`migrations/0001_init.sql`](../migrations/0001_init.sql) plus
+[`migrations/0002_posts_last_synced_at.sql`](../migrations/0002_posts_last_synced_at.sql) (TASK-19's staleness
+gate); this doc explains the shape and the reasoning. Builds directly on the positions already taken in
 [`docs/assumptions.md`](assumptions.md) (cache-in-DB sync, synchronous-but-idempotent reply, single
 self-referencing thread pointer, closed `Platform` union, 404-not-403 tenancy) — this document does not
 re-litigate those, only implements them.
@@ -30,6 +31,7 @@ erDiagram
     uuid account_id FK
     text platform
     text platform_post_id
+    timestamptz last_synced_at
     timestamptz deleted_at
     timestamptz created_at
     timestamptz updated_at
@@ -95,6 +97,13 @@ already unique as the primary key.
 A published post, identified by our surrogate `id` plus the platform's native `platform_post_id` (dedupe target:
 `unique (platform, platform_post_id)`). `platform` is denormalized from `social_accounts.platform` — see the
 next paragraph for why that's safe here rather than a drift risk.
+
+`last_synced_at` (added by `migrations/0002_posts_last_synced_at.sql`, TASK-19) is stamped by
+`getCommentsForPost`'s on-demand sync step every time it completes a live adapter call — including a
+zero-comment result — and is what the staleness gate checks before deciding whether the next `GET` needs to hit
+the adapter again. A dedicated column rather than deriving it from `comments` timestamps: replies posted through
+this API touch `comments` rows too, which would conflate "someone replied" with "we synced from the platform,"
+and a post whose live sync legitimately returns zero comments would never move a derived timestamp at all.
 
 ### `comments`
 

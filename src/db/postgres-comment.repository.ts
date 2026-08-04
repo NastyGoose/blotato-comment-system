@@ -9,12 +9,7 @@ import type {
   UpsertPlatformCommentInput,
 } from './comment.repository.js';
 
-/**
- * The subset of `pg.Pool` this repository needs. Kept minimal (rather than
- * importing `Pool` from `pg` directly) so the same implementation can run
- * against PGlite in tests, exactly as `pool.ts`'s `query` helper does against
- * a real `Pool` in production — both satisfy this shape.
- */
+/** Minimal subset of `pg.Pool` — lets this implementation run against PGlite in tests and a real `Pool` in production. */
 export interface Queryable {
   query<T extends object = Record<string, unknown>>(
     text: string,
@@ -45,12 +40,8 @@ const COMMENT_COLUMNS = `
   reply_status, deleted_at
 `;
 
-/**
- * `COMMENT_COLUMNS`, `c.`-qualified — `comments` and `social_accounts` share
- * four column names (`id`, `platform`, `created_at`, `deleted_at`), so a query
- * that joins both must qualify every one of them or Postgres rejects the
- * select list as ambiguous (42702).
- */
+// `COMMENT_COLUMNS`, `c.`-qualified — comments and social_accounts share 4 column names; an unqualified
+// join select is rejected by Postgres as ambiguous (42702).
 const QUALIFIED_COMMENT_COLUMNS = COMMENT_COLUMNS.split(',')
   .map((column) => `c.${column.trim()}`)
   .join(', ');
@@ -74,11 +65,7 @@ function toCommentRecord(row: CommentRow): CommentRecord {
   };
 }
 
-/**
- * Real, Postgres-backed `CommentRepository` (see `comment.repository.ts` for
- * the port contract). No ORM, mirroring `db/pool.ts`'s stance — hand-written
- * SQL kept portable across Postgres/Supabase/PGlite.
- */
+/** Postgres-backed `CommentRepository` — hand-written SQL kept portable across Postgres/Supabase/PGlite. */
 export function createPostgresCommentRepository(
   db: Queryable,
 ): CommentRepository {
@@ -89,8 +76,9 @@ export function createPostgresCommentRepository(
         account_id: string;
         platform: string;
         platform_post_id: string;
+        last_synced_at: string | null;
       }>(
-        `select p.id, p.account_id, p.platform, p.platform_post_id
+        `select p.id, p.account_id, p.platform, p.platform_post_id, p.last_synced_at
          from posts p
          join social_accounts a on a.id = p.account_id
          where p.id = $1 and a.tenant_id = $2
@@ -104,8 +92,16 @@ export function createPostgresCommentRepository(
         accountId: row.account_id,
         platform: row.platform as PostRecord['platform'],
         platformPostId: row.platform_post_id,
+        lastSyncedAt: row.last_synced_at,
       };
       return record;
+    },
+
+    async markPostSynced(postId: string, syncedAt: string) {
+      await db.query('update posts set last_synced_at = $2 where id = $1', [
+        postId,
+        syncedAt,
+      ]);
     },
 
     async findCommentForTenant(commentId, tenantId) {
@@ -141,7 +137,7 @@ export function createPostgresCommentRepository(
         `select ${COMMENT_COLUMNS}
          from comments
          where post_id = $1 and deleted_at is null
-           and (reply_status is null or reply_status <> 'failed')
+           and (reply_status is null or reply_status = 'posted')
          order by platform_created_at nulls last, id
          limit $2 offset $3`,
         [postId, opts.limit, opts.offset],
@@ -187,13 +183,23 @@ export function createPostgresCommentRepository(
       );
     },
 
+    async softDeleteMissingComments(postId, seenExternalIds) {
+      await db.query(
+        `update comments
+         set deleted_at = now()
+         where post_id = $1 and origin = 'platform' and deleted_at is null
+           and not (platform_comment_id = any($2::text[]))`,
+        [postId, seenExternalIds],
+      );
+    },
+
     async findRecentReply(input: FindRecentReplyInput) {
       const result = await db.query<CommentRow>(
         `select ${COMMENT_COLUMNS}
          from comments
          where origin = 'reply' and account_id = $1 and parent_comment_id = $2
            and text = $3 and reply_status in ('pending', 'posted')
-           and created_at >= $4
+           and created_at >= $4 and deleted_at is null
          order by created_at desc
          limit 1`,
         [input.accountId, input.parentCommentId, input.text, input.since],

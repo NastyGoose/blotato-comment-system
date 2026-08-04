@@ -1,11 +1,10 @@
 # ADR 0007 — On-demand sync as an internal step inside `getCommentsForPost`
 
-**Status:** accepted — gap noted 2026-08-03 (TASK-12 review): this ADR's "Consequences" section implies only
-a *cold-cache* `GET` pays the adapter's latency, but the actual code has no staleness/TTL gate — sync runs on
-every `GET`, not only the first, which weakens the latency/rate-limit rationale in `docs/assumptions.md`
-"Sync model" for anything past the first request. Tracked as
-`roadmap/tasks/TASK-19-gate-on-demand-sync-behind-staleness-check.md`. The on-demand-sync-inside-`GET`
-decision itself still stands.
+**Status:** accepted — gap noted 2026-08-03 (TASK-12 review), closed 2026-08-04 (TASK-19): the
+"Consequences" section below originally implied only a *cold-cache* `GET` pays the adapter's latency, but
+the code had no staleness/TTL gate. Closed by [ADR 0016](0016-sync-staleness-dedicated-column.md) — a
+`posts.last_synced_at` column now gates the adapter call to cold/stale posts only, matching this section's
+original intent. The on-demand-sync-inside-`GET` decision itself was never in question.
 
 **Date:** 2026-08-03
 **Task:** TASK-5 (comment domain service)

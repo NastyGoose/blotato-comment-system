@@ -1,13 +1,13 @@
 ---
 id: TASK-17
 title: Implement sync-detected soft-delete (deleted_at on comments no longer seen upstream)
-status: backlog
+status: done
 priority: medium
 depends_on: [TASK-5]
 parent: TASK-12
 origin: followup
 created: 2026-08-03
-updated: 2026-08-03
+updated: 2026-08-04
 ---
 
 ## Goal
@@ -51,3 +51,16 @@ Found during TASK-12's global review pass — see `docs/review-notes.md` for the
   itself (still correct), only close the implementation gap.
 - Watch the two-pass parent-resolution logic in `syncComments` (ADR 0007) — the new diff step should not
   change fetch-order sensitivity or the existing `nativeParentId` resolution behavior.
+
+## Result
+
+Added `softDeleteMissingComments(postId, seenExternalIds)` to the repository port + both implementations: one
+set-based `UPDATE ... WHERE NOT (platform_comment_id = ANY(...))` scoped to `origin = 'platform' AND
+deleted_at IS NULL`, so a `reply`-origin row can never be touched regardless of input. Called from
+`syncComments`, which (per TASK-19, landed immediately before this) only runs inside `getCommentsForPost`'s
+staleness-gated branch — verified with a dedicated test that nothing is soft-deleted when sync is skipped as
+fresh. `upsertPlatformComment`'s existing un-delete-on-conflict needed no change (confirmed, not assumed).
+Also fixed `findRecentReply`'s missing `deleted_at is null` filter in the same change (small, in-scope). 8 new
+tests across both the PGlite repository tier and the fake-backed service tier. Recorded as ADR 0017; ADR 0005's
+addendum updated to point at it as closed. Gate green: `pnpm format && pnpm lint && pnpm typecheck && pnpm
+test` (99 tests passing across 10 files).

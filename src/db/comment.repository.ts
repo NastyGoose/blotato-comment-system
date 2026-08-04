@@ -1,12 +1,6 @@
 import type { Platform } from '../domain/types.js';
 
-/**
- * A `comments` row as persistence sees it — not the domain `Comment` type.
- * Carries the reply-lifecycle fields (`origin`, `replyStatus`) the service
- * needs to enforce ADR 0003, and keeps `externalId`/`platformCreatedAt`
- * nullable to mirror a still-`pending` reply row honestly (see
- * `docs/decisions/0003-reply-lifecycle-pending-failed-posted.md`).
- */
+/** A `comments` row as persistence sees it — carries the reply-lifecycle fields (`origin`, `replyStatus`) for ADR 0003. */
 export interface CommentRecord {
   id: string;
   postId: string;
@@ -34,6 +28,8 @@ export interface PostRecord {
   accountId: string;
   platform: Platform;
   platformPostId: string;
+  /** When the on-demand sync last completed for this post; null if it has never synced. */
+  lastSyncedAt: string | null;
 }
 
 export interface UpsertPlatformCommentInput {
@@ -76,22 +72,19 @@ export interface ListCommentsForPostOptions {
 }
 
 /**
- * Persistence port for the comment domain — the seam between
- * `services/comment.service.ts` and Postgres. `findPostForTenant` /
- * `findCommentForTenant` do the tenant-scoping join themselves (rather than
- * returning a row for the service to check afterwards) so a cross-tenant
- * lookup and a genuinely unknown id are indistinguishable to every caller,
- * matching the 404-not-403 stance in `docs/assumptions.md` "Auth / tenancy".
- *
- * Every read here also implements the `deleted_at is null` filter (ADR 0005)
- * and, for reads that touch reply rows, excludes `reply_status = 'failed'`
- * (ADR 0003 — a failed attempt is kept for audit but inert to every reader).
+ * Persistence port for the comment domain. `findPostForTenant`/`findCommentForTenant` resolve the
+ * tenant-scoping join themselves, so a cross-tenant lookup and an unknown id are indistinguishable
+ * (404, not 403 — assumptions "Auth / tenancy"). Reads filter `deleted_at` (ADR 0005) and exclude failed
+ * replies (ADR 0003); `listCommentsForPost` also excludes pending replies (ADR 0003/0018).
  */
 export interface CommentRepository {
   findPostForTenant(
     postId: string,
     tenantId: string,
   ): Promise<PostRecord | null>;
+
+  /** Staleness gate `getCommentsForPost` checks before re-syncing. */
+  markPostSynced(postId: string, syncedAt: string): Promise<void>;
 
   findCommentForTenant(
     commentId: string,
@@ -115,6 +108,12 @@ export interface CommentRepository {
   ): Promise<CommentRecord>;
 
   setParentCommentId(id: string, parentCommentId: string): Promise<void>;
+
+  /** Soft-deletes platform-origin rows for `postId` absent from `seenExternalIds` (ADR 0005); never touches reply rows. */
+  softDeleteMissingComments(
+    postId: string,
+    seenExternalIds: string[],
+  ): Promise<void>;
 
   /** The idempotency lookup for `(accountId, parentCommentId, text)` within a window. */
   findRecentReply(input: FindRecentReplyInput): Promise<CommentRecord | null>;

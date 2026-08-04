@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeCommentRepository } from '../db/fake-comment.repository.js';
 import {
   NotFoundError,
@@ -191,6 +191,43 @@ describe('createCommentService — getCommentsForPost', () => {
     expect(comments.map((c) => c.text)).toEqual(['already cached']);
   });
 
+  it('should exclude a still-pending reply from the listing', async () => {
+    repository.seedComment({
+      id: 'posted-1',
+      postId: 'post-1',
+      accountId: 'account-1',
+      platform: 'x',
+      externalId: 'ext-posted',
+      text: 'already posted',
+      platformCreatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    repository.seedComment({
+      id: 'pending-1',
+      postId: 'post-1',
+      accountId: 'account-1',
+      platform: 'x',
+      origin: 'reply',
+      replyStatus: 'pending',
+      authorName: '',
+      externalId: null,
+      text: 'still posting',
+    });
+    const adapter = new FakePlatformAdapter({
+      platform: 'x',
+      capabilities: { getComments: false },
+    });
+    const service = createCommentService({
+      repository,
+      resolvePlatformAdapter: () => adapter,
+    });
+
+    const comments = await service.getCommentsForPost('post-1', {
+      tenantId: TENANT,
+    });
+
+    expect(comments.map((c) => c.id)).toEqual(['posted-1']);
+  });
+
   it('should propagate an upstream adapter error from the sync step', async () => {
     const adapter = new FakePlatformAdapter({
       platform: 'x',
@@ -216,6 +253,285 @@ describe('createCommentService — getCommentsForPost', () => {
     await expect(
       service.getCommentsForPost('post-1', { tenantId: TENANT, limit: 0 }),
     ).rejects.toThrow(ValidationError);
+  });
+});
+
+describe('createCommentService — sync staleness gate', () => {
+  let repository: FakeCommentRepository;
+
+  beforeEach(() => {
+    repository = new FakeCommentRepository();
+    repository.seedAccount({
+      id: 'account-1',
+      tenantId: TENANT,
+      platform: 'x',
+    });
+    repository.seedPost({
+      id: 'post-1',
+      accountId: 'account-1',
+      platform: 'x',
+      platformPostId: 'ext-post-1',
+    });
+  });
+
+  it('should sync on the first call against a cold cache regardless of the freshness window', async () => {
+    const adapter = new FakePlatformAdapter({
+      platform: 'x',
+      commentsByPost: { 'ext-post-1': [adapterComment()] },
+    });
+    const getCommentsSpy = vi.spyOn(adapter, 'getComments');
+    const service = createCommentService({
+      repository,
+      resolvePlatformAdapter: () => adapter,
+      syncFreshnessMs: 60_000,
+    });
+
+    await service.getCommentsForPost('post-1', { tenantId: TENANT });
+
+    expect(getCommentsSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not re-invoke the adapter on a second call within the freshness window', async () => {
+    let currentMs = Date.parse('2026-01-01T00:00:00.000Z');
+    const clock = () => new Date(currentMs);
+    const adapter = new FakePlatformAdapter({
+      platform: 'x',
+      commentsByPost: { 'ext-post-1': [adapterComment()] },
+    });
+    const getCommentsSpy = vi.spyOn(adapter, 'getComments');
+    const service = createCommentService({
+      repository,
+      resolvePlatformAdapter: () => adapter,
+      now: clock,
+      syncFreshnessMs: 60_000,
+    });
+
+    await service.getCommentsForPost('post-1', { tenantId: TENANT });
+    currentMs += 30_000;
+    await service.getCommentsForPost('post-1', { tenantId: TENANT });
+
+    expect(getCommentsSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('should re-invoke the adapter once the freshness window has elapsed', async () => {
+    let currentMs = Date.parse('2026-01-01T00:00:00.000Z');
+    const clock = () => new Date(currentMs);
+    const adapter = new FakePlatformAdapter({
+      platform: 'x',
+      commentsByPost: { 'ext-post-1': [adapterComment()] },
+    });
+    const getCommentsSpy = vi.spyOn(adapter, 'getComments');
+    const service = createCommentService({
+      repository,
+      resolvePlatformAdapter: () => adapter,
+      now: clock,
+      syncFreshnessMs: 60_000,
+    });
+
+    await service.getCommentsForPost('post-1', { tenantId: TENANT });
+    currentMs += 60_000;
+    await service.getCommentsForPost('post-1', { tenantId: TENANT });
+
+    expect(getCommentsSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('should still skip the adapter entirely when getComments is unsupported, independent of staleness', async () => {
+    const adapter = new FakePlatformAdapter({
+      platform: 'x',
+      capabilities: { getComments: false },
+    });
+    const getCommentsSpy = vi.spyOn(adapter, 'getComments');
+    const service = createCommentService({
+      repository,
+      resolvePlatformAdapter: () => adapter,
+      syncFreshnessMs: 60_000,
+    });
+
+    await service.getCommentsForPost('post-1', { tenantId: TENANT });
+    await service.getCommentsForPost('post-1', { tenantId: TENANT });
+
+    expect(getCommentsSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('createCommentService — sync-detected soft-delete', () => {
+  let repository: FakeCommentRepository;
+  let currentMs: number;
+  let clock: () => Date;
+
+  beforeEach(() => {
+    currentMs = Date.parse('2026-01-01T00:00:00.000Z');
+    clock = () => new Date(currentMs);
+    repository = new FakeCommentRepository(clock);
+    repository.seedAccount({
+      id: 'account-1',
+      tenantId: TENANT,
+      platform: 'x',
+    });
+    repository.seedPost({
+      id: 'post-1',
+      accountId: 'account-1',
+      platform: 'x',
+      platformPostId: 'ext-post-1',
+    });
+  });
+
+  it('should soft-delete a comment absent from a later sync’s fetched batch', async () => {
+    let currentAdapter = new FakePlatformAdapter({
+      platform: 'x',
+      commentsByPost: {
+        'ext-post-1': [
+          adapterComment({ externalId: 'c-1', text: 'stays' }),
+          adapterComment({ externalId: 'c-2', text: 'removed upstream' }),
+        ],
+      },
+    });
+    const service = createCommentService({
+      repository,
+      resolvePlatformAdapter: () => currentAdapter,
+      now: clock,
+      syncFreshnessMs: 60_000,
+    });
+
+    const first = await service.getCommentsForPost('post-1', {
+      tenantId: TENANT,
+    });
+    expect(first.map((c) => c.text).sort()).toEqual([
+      'removed upstream',
+      'stays',
+    ]);
+
+    currentMs += 60_000;
+    currentAdapter = new FakePlatformAdapter({
+      platform: 'x',
+      commentsByPost: {
+        'ext-post-1': [adapterComment({ externalId: 'c-1', text: 'stays' })],
+      },
+    });
+    const second = await service.getCommentsForPost('post-1', {
+      tenantId: TENANT,
+    });
+
+    expect(second.map((c) => c.text)).toEqual(['stays']);
+  });
+
+  it('should never soft-delete a reply-origin comment even when the adapter’s fetch omits it', async () => {
+    const currentAdapter = new FakePlatformAdapter({
+      platform: 'x',
+      commentsByPost: {
+        'ext-post-1': [adapterComment({ externalId: 'c-1', text: 'root' })],
+      },
+    });
+    const service = createCommentService({
+      repository,
+      resolvePlatformAdapter: () => currentAdapter,
+      now: clock,
+      syncFreshnessMs: 60_000,
+    });
+
+    const initial = await service.getCommentsForPost('post-1', {
+      tenantId: TENANT,
+    });
+    const parent = initial.find((c) => c.externalId === 'c-1');
+    if (!parent) throw new Error('parent comment not found');
+    const reply = await service.replyToComment(parent.id, 'thanks!', {
+      tenantId: TENANT,
+    });
+
+    // A re-sync that only re-confirms the parent must not touch the reply — the adapter's fetch never independently returns it.
+    currentMs += 60_000;
+    const afterSync = await service.getCommentsForPost('post-1', {
+      tenantId: TENANT,
+    });
+
+    expect(afterSync.some((c) => c.id === reply.id)).toBe(true);
+  });
+
+  it('should un-delete a comment that reappears in a later sync after being soft-deleted', async () => {
+    let currentAdapter = new FakePlatformAdapter({
+      platform: 'x',
+      commentsByPost: {
+        'ext-post-1': [
+          adapterComment({ externalId: 'c-1', text: 'first' }),
+          adapterComment({ externalId: 'c-2', text: 'second' }),
+        ],
+      },
+    });
+    const service = createCommentService({
+      repository,
+      resolvePlatformAdapter: () => currentAdapter,
+      now: clock,
+      syncFreshnessMs: 60_000,
+    });
+
+    await service.getCommentsForPost('post-1', { tenantId: TENANT });
+
+    currentMs += 60_000;
+    currentAdapter = new FakePlatformAdapter({
+      platform: 'x',
+      commentsByPost: {
+        'ext-post-1': [adapterComment({ externalId: 'c-1', text: 'first' })],
+      },
+    });
+    const afterRemoval = await service.getCommentsForPost('post-1', {
+      tenantId: TENANT,
+    });
+    expect(afterRemoval.map((c) => c.externalId)).toEqual(['c-1']);
+
+    currentMs += 60_000;
+    currentAdapter = new FakePlatformAdapter({
+      platform: 'x',
+      commentsByPost: {
+        'ext-post-1': [
+          adapterComment({ externalId: 'c-1', text: 'first' }),
+          adapterComment({ externalId: 'c-2', text: 'second' }),
+        ],
+      },
+    });
+    const afterReappearance = await service.getCommentsForPost('post-1', {
+      tenantId: TENANT,
+    });
+
+    expect(afterReappearance.map((c) => c.externalId).sort()).toEqual([
+      'c-1',
+      'c-2',
+    ]);
+  });
+
+  it('should not soft-delete anything when the sync is skipped because the cache is still fresh', async () => {
+    repository.seedPost({
+      id: 'post-1',
+      accountId: 'account-1',
+      platform: 'x',
+      platformPostId: 'ext-post-1',
+      lastSyncedAt: clock().toISOString(),
+    });
+    repository.seedComment({
+      id: 'cached-1',
+      postId: 'post-1',
+      accountId: 'account-1',
+      platform: 'x',
+      externalId: 'c-1',
+      text: 'already cached',
+      platformCreatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    // If the diff ran against this empty batch, it would wipe the cached comment — it must not run at all while the cache is fresh.
+    const adapter = new FakePlatformAdapter({
+      platform: 'x',
+      commentsByPost: { 'ext-post-1': [] },
+    });
+    const service = createCommentService({
+      repository,
+      resolvePlatformAdapter: () => adapter,
+      now: clock,
+      syncFreshnessMs: 60_000,
+    });
+
+    const comments = await service.getCommentsForPost('post-1', {
+      tenantId: TENANT,
+    });
+
+    expect(comments.map((c) => c.text)).toEqual(['already cached']);
   });
 });
 
