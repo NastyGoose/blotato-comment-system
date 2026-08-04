@@ -1,5 +1,27 @@
 import type { Platform } from '../domain/types.js';
 
+/**
+ * Whether a comment row was ingested from the platform or created here as a reply (ADR 0003). A `const`
+ * object + derived union, not a TS `enum` — the values stay plain strings, so they interpolate directly
+ * into hand-written SQL (`postgres-comment.repository.ts`) and compare directly in the fake repository's
+ * JS equality checks, with no enum-wrapper unwrapping either place.
+ */
+export const CommentOrigin = {
+  Platform: 'platform',
+  Reply: 'reply',
+} as const;
+
+export type CommentOrigin = (typeof CommentOrigin)[keyof typeof CommentOrigin];
+
+/** A reply's posting lifecycle (ADR 0003); only set when `origin` is `CommentOrigin.Reply`. Same `const`-object rationale as `CommentOrigin`. */
+export const ReplyStatus = {
+  Pending: 'pending',
+  Posted: 'posted',
+  Failed: 'failed',
+} as const;
+
+export type ReplyStatus = (typeof ReplyStatus)[keyof typeof ReplyStatus];
+
 /** A `comments` row as persistence sees it — carries the reply-lifecycle fields (`origin`, `replyStatus`) for ADR 0003. */
 export interface CommentRecord {
   id: string;
@@ -16,8 +38,8 @@ export interface CommentRecord {
   /** When our system wrote the row (ingestion/request time). */
   createdAt: string;
   metadata: Record<string, unknown>;
-  origin: 'platform' | 'reply';
-  replyStatus: 'pending' | 'posted' | 'failed' | null;
+  origin: CommentOrigin;
+  replyStatus: ReplyStatus | null;
   /** ADR 0005 soft-delete stance; every read method already filters this out. */
   deletedAt: string | null;
 }

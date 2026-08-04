@@ -1,6 +1,12 @@
 # ADR 0001 — Platform extensibility mechanism: `CHECK` constraint, not `ENUM`, not a lookup table
 
-**Status:** accepted
+**Status:** accepted — drift-guard gap noted in Consequences closed 2026-08-04 (TASK-22): `PLATFORMS`
+(`src/domain/types.ts`) is now the single TS-side source for the 9-value list, and `pnpm lint` runs
+`src/scripts/check-platform-drift.ts` (`check:platform-drift`), which parses the three `CHECK` lists out of
+`migrations/0001_init.sql` and fails the gate if any diverges from `PLATFORMS` — chosen over a vitest test so
+it doesn't perturb the suite's test count. The decision to keep the list literal-duplicated in SQL rather
+than an `ENUM`/lookup table was never in question.
+
 **Date:** 2026-08-03
 **Task:** TASK-3 (database schema)
 

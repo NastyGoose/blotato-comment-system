@@ -1,3 +1,4 @@
+import { CommentOrigin, ReplyStatus } from './comment.repository.js';
 import type {
   CommentRecord,
   CommentRepository,
@@ -29,8 +30,8 @@ interface CommentRow {
   platform_created_at: string | null;
   created_at: string;
   metadata: Record<string, unknown>;
-  origin: 'platform' | 'reply';
-  reply_status: 'pending' | 'posted' | 'failed' | null;
+  origin: CommentOrigin;
+  reply_status: ReplyStatus | null;
   deleted_at: string | null;
 }
 
@@ -111,7 +112,7 @@ export function createPostgresCommentRepository(
          join social_accounts a on a.id = c.account_id
          where c.id = $1 and a.tenant_id = $2
            and c.deleted_at is null and a.deleted_at is null
-           and (c.reply_status is null or c.reply_status <> 'failed')`,
+           and (c.reply_status is null or c.reply_status <> '${ReplyStatus.Failed}')`,
         [commentId, tenantId],
       );
       const row = result.rows[0];
@@ -137,7 +138,7 @@ export function createPostgresCommentRepository(
         `select ${COMMENT_COLUMNS}
          from comments
          where post_id = $1 and deleted_at is null
-           and (reply_status is null or reply_status = 'posted')
+           and (reply_status is null or reply_status = '${ReplyStatus.Posted}')
          order by platform_created_at nulls last, id
          limit $2 offset $3`,
         [postId, opts.limit, opts.offset],
@@ -150,7 +151,7 @@ export function createPostgresCommentRepository(
         `insert into comments
            (post_id, account_id, platform, author_name, text, metadata,
             platform_comment_id, platform_created_at, origin)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, 'platform')
+         values ($1, $2, $3, $4, $5, $6, $7, $8, '${CommentOrigin.Platform}')
          on conflict (platform, platform_comment_id) do update set
            author_name = excluded.author_name,
            text = excluded.text,
@@ -187,7 +188,7 @@ export function createPostgresCommentRepository(
       await db.query(
         `update comments
          set deleted_at = now()
-         where post_id = $1 and origin = 'platform' and deleted_at is null
+         where post_id = $1 and origin = '${CommentOrigin.Platform}' and deleted_at is null
            and not (platform_comment_id = any($2::text[]))`,
         [postId, seenExternalIds],
       );
@@ -197,8 +198,8 @@ export function createPostgresCommentRepository(
       const result = await db.query<CommentRow>(
         `select ${COMMENT_COLUMNS}
          from comments
-         where origin = 'reply' and account_id = $1 and parent_comment_id = $2
-           and text = $3 and reply_status in ('pending', 'posted')
+         where origin = '${CommentOrigin.Reply}' and account_id = $1 and parent_comment_id = $2
+           and text = $3 and reply_status in ('${ReplyStatus.Pending}', '${ReplyStatus.Posted}')
            and created_at >= $4 and deleted_at is null
          order by created_at desc
          limit 1`,
@@ -213,7 +214,7 @@ export function createPostgresCommentRepository(
         `insert into comments
            (post_id, account_id, platform, parent_comment_id, author_name, text,
             origin, reply_status)
-         values ($1, $2, $3, $4, '', $5, 'reply', 'pending')
+         values ($1, $2, $3, $4, '', $5, '${CommentOrigin.Reply}', '${ReplyStatus.Pending}')
          returning ${COMMENT_COLUMNS}`,
         [
           input.postId,
@@ -233,7 +234,7 @@ export function createPostgresCommentRepository(
     async markReplyPosted(id: string, input: MarkReplyPostedInput) {
       const result = await db.query<CommentRow>(
         `update comments
-         set reply_status = 'posted',
+         set reply_status = '${ReplyStatus.Posted}',
              platform_comment_id = $2,
              platform_created_at = $3,
              author_name = $4,
@@ -257,7 +258,7 @@ export function createPostgresCommentRepository(
 
     async markReplyFailed(id: string) {
       await db.query(
-        `update comments set reply_status = 'failed' where id = $1`,
+        `update comments set reply_status = '${ReplyStatus.Failed}' where id = $1`,
         [id],
       );
     },

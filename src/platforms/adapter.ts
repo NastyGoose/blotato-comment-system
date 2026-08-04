@@ -1,7 +1,18 @@
 import type { Comment, Platform } from '../domain/types.js';
 
-/** The two operations a `PlatformAdapter` exposes; see `capabilities` below. */
-export type AdapterOperation = 'getComments' | 'replyToComment';
+/**
+ * The two operations a `PlatformAdapter` exposes; see `capabilities` below. A `const` object + derived
+ * union, not a TS `enum` — `Record<AdapterOperation, boolean>` below needs plain string keys, and Fastify's
+ * JSON-schema `enum: [...]` (used elsewhere for this project's other closed sets) wants plain string values
+ * too; a real `enum` would need unwrapping to satisfy either.
+ */
+export const AdapterOperation = {
+  GetComments: 'getComments',
+  ReplyToComment: 'replyToComment',
+} as const;
+
+export type AdapterOperation =
+  (typeof AdapterOperation)[keyof typeof AdapterOperation];
 
 /**
  * A comment as an adapter can honestly produce it: no surrogate `id`/`postId` (assigned on persistence),
