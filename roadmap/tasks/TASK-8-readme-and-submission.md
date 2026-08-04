@@ -7,7 +7,7 @@ depends_on: [TASK-6, TASK-7]
 parent: null
 origin: seed
 created: 2026-08-03
-updated: 2026-08-03
+updated: 2026-08-04
 ---
 
 ## Goal
@@ -48,3 +48,8 @@ the human explicitly requests. Nothing was committed, pushed, or sent. Left for 
 2. Whether/where to push (repo name, public visibility) and create the GitHub repo.
 3. The reply email to Sabrina with the resulting link — drafting it is in scope once (1) and (2) are done;
    sending it is the human's call regardless.
+
+**Update 2026-08-04:** (1) and (2) are done. All work committed in task-grouped commits (`git log`), pushed
+to the public repo **https://github.com/NastyGoose/blotato-comment-system** (`main` as default branch, CI
+green on the initial-publish PR — both the blocking gate and the non-blocking e2e job). Only the email draft
+(3) remains — status stays `review` until that's handed to the human to send.
