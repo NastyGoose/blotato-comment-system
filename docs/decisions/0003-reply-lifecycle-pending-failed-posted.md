@@ -6,7 +6,7 @@ serialized), but `listCommentsForPost`'s filter (`reply_status <> 'failed'`) did
 from the listing — a `GET` landing between `insertPendingReply` and `markReplyPosted`/`markReplyFailed` could
 return the in-flight row with placeholder/blank fields. Closed by
 [ADR 0018](0018-exclude-pending-replies-from-listing.md) — `listCommentsForPost` now excludes `pending` too.
-The lifecycle/idempotency design itself was never in question.
+The lifecycle/idempotency design itself was never in question. Addendum 2026-08-04 (TASK-26) below.
 
 **Date:** 2026-08-03
 **Task:** TASK-3 (database schema)
@@ -62,3 +62,39 @@ its lookup an index scan instead of a sequential scan.
 - The idempotency window itself (how "short" is enforced) is a service-layer responsibility (TASK-5), not a
   schema-enforced invariant — the index only makes that lookup efficient, it doesn't implement the policy.
 - Tested directly in `test/schema.test.ts` ("reply lifecycle — origin / reply_status invariant").
+
+## Addendum 2026-08-04 (TASK-26) — `failed` now covers two distinct failure modes
+
+TASK-26 found and fixed two bugs: the stub adapters' generated native reply id was drawn from a
+per-adapter-instance counter that restarts at `0` on every `getPlatformAdapter` call (adapters are
+constructed fresh per call, per the existing note above), so a second real reply on a persistent DB
+collided with the first on `comments`' `(platform, platform_comment_id)` unique constraint; and
+`replyToComment`'s `try/catch` only wrapped the adapter call, not the subsequent `markReplyPosted` write —
+so that collision (or any other write failure at that step) threw unguarded, left the `pending` row stuck
+forever, and let a same-text client retry land on `findRecentReply`'s dedupe path and return the stuck row
+as a fake `201` with blank `authorName`/`externalId`.
+
+The id-generation fix (both stub adapters now mint `randomUUID()`-based native ids, collision-resistant
+regardless of adapter-instance lifetime) removes that specific trigger. The write-path fix is the more
+durable one: `replyToComment` now also wraps the `markReplyPosted` call in `try/catch`, and on failure there
+calls the same `repository.markReplyFailed(pending.id)` used for an adapter-call failure, then rethrows.
+
+This means `reply_status = 'failed'` no longer has one meaning — it now covers two states this ADR's
+original decision did not distinguish:
+
+- **Adapter-call failure** (the original case): the platform never accepted the reply. `failed` means "the
+  platform rejected it" — no orphaned data anywhere.
+- **Post-adapter-call write failure** (new, TASK-26): the platform *did* accept the reply — `adapter
+  .replyToComment` returned successfully — but the local write recording that outcome then failed. `failed`
+  here means "we couldn't confirm/record it locally," not "the platform rejected it." The reply may exist
+  upstream with no local record beyond this `failed` row (which carries no `platform_comment_id`, since the
+  write that would have set it is exactly what failed).
+
+Both cases stay functionally invisible to readers (`failed` rows are excluded from `listCommentsForPost` and
+`findRecentReply`, per the original decision) — a caller sees a real error either way, never a fake success.
+The distinction matters for **operators**, not callers: the second case is a worse failure mode (accepted
+upstream, orphaned locally) than the first (cleanly rejected, nothing to reconcile), so
+`comment.service.ts`'s `replyToComment` logs it at `error` with the adapter-returned `externalId` attached —
+the one thread that could tie the orphan back to the upstream side if a human ever needs to reconcile it
+manually. No schema change and no new `reply_status` value: a third enum value would only matter if
+something downstream needed to treat the two cases differently, and nothing today does.

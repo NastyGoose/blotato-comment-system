@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   NotFoundError,
   UnsupportedOperationError,
@@ -81,7 +82,6 @@ const capabilities: Readonly<Record<AdapterOperation, boolean>> = {
  */
 export function createYoutubeAdapter(): PlatformAdapter {
   const comments = seedComments();
-  let replySeq = 0;
 
   return {
     platform: 'youtube',
@@ -110,9 +110,8 @@ export function createYoutubeAdapter(): PlatformAdapter {
           `youtube: cannot reply to "${parentExternalId}" — it is itself a reply; YouTube only supports replying to a top-level comment`,
         );
       }
-      replySeq += 1;
       const reply: YouTubeNativeComment = {
-        id: `yt-reply-generated-${replySeq}`,
+        id: `yt-reply-${randomUUID()}`,
         videoId: parent.videoId,
         parentId: parent.id,
         authorDisplayName: 'Connected Channel',
