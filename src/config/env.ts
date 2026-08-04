@@ -7,6 +7,9 @@ export interface Env {
   tenantId: string;
 }
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Reads and validates required environment variables. */
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const databaseUrl = source.DATABASE_URL;
@@ -21,6 +24,13 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (!tenantId) {
     throw new Error('Missing required environment variable: TENANT_ID');
+  }
+  // social_accounts.tenant_id is a uuid column — a non-UUID value here doesn't fail until the
+  // first real query, as an unmapped 500 on every request. Fail loudly at boot instead.
+  if (!UUID_PATTERN.test(tenantId)) {
+    throw new Error(
+      `TENANT_ID must be a valid UUID (matching social_accounts.tenant_id's column type), got: "${tenantId}"`,
+    );
   }
 
   return {
