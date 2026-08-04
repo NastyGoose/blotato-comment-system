@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { UnauthorizedError } from '../domain/errors.js';
-import type { Comment } from '../domain/types.js';
+import { type Comment, PLATFORMS } from '../domain/types.js';
 import {
   type CommentService,
   DEFAULT_LIMIT,
@@ -56,17 +56,7 @@ const commentResponseSchema = {
     accountId: { type: 'string' },
     platform: {
       type: 'string',
-      enum: [
-        'instagram',
-        'tiktok',
-        'linkedin',
-        'facebook',
-        'x',
-        'threads',
-        'bluesky',
-        'pinterest',
-        'youtube',
-      ],
+      enum: PLATFORMS,
     },
     parentCommentId: { type: ['string', 'null'] },
     authorName: { type: 'string' },

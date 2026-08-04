@@ -1,4 +1,5 @@
 import type { Platform } from '../domain/types.js';
+import { CommentOrigin, ReplyStatus } from './comment.repository.js';
 import type {
   CommentRecord,
   CommentRepository,
@@ -31,8 +32,8 @@ export type FakeCommentSeed = Partial<
   Omit<CommentRecord, 'id' | 'origin' | 'replyStatus'>
 > & {
   id: string;
-  origin?: 'platform' | 'reply';
-  replyStatus?: 'pending' | 'posted' | 'failed' | null;
+  origin?: CommentOrigin;
+  replyStatus?: ReplyStatus | null;
 };
 
 /** In-memory `CommentRepository` — models all three tables (`social_accounts`, `posts`, `comments`) since the real tenant-scoping reads join across them. */
@@ -66,7 +67,7 @@ export class FakeCommentRepository implements CommentRepository {
       platformCreatedAt: seed.platformCreatedAt ?? null,
       createdAt: seed.createdAt ?? this.now().toISOString(),
       metadata: seed.metadata ?? {},
-      origin: seed.origin ?? 'platform',
+      origin: seed.origin ?? CommentOrigin.Platform,
       replyStatus: seed.replyStatus ?? null,
       deletedAt: seed.deletedAt ?? null,
     };
@@ -80,12 +81,16 @@ export class FakeCommentRepository implements CommentRepository {
   }
 
   private isVisibleReply(record: CommentRecord): boolean {
-    return record.replyStatus === null || record.replyStatus !== 'failed';
+    return (
+      record.replyStatus === null || record.replyStatus !== ReplyStatus.Failed
+    );
   }
 
   /** Stricter than `isVisibleReply`: also excludes still-pending replies, whose fields are placeholders (ADR 0003). */
   private isListedReply(record: CommentRecord): boolean {
-    return record.replyStatus === null || record.replyStatus === 'posted';
+    return (
+      record.replyStatus === null || record.replyStatus === ReplyStatus.Posted
+    );
   }
 
   async findPostForTenant(
@@ -200,7 +205,7 @@ export class FakeCommentRepository implements CommentRepository {
       platformCreatedAt: input.platformCreatedAt,
       createdAt: this.now().toISOString(),
       metadata: input.metadata,
-      origin: 'platform',
+      origin: CommentOrigin.Platform,
       replyStatus: null,
       deletedAt: null,
     };
@@ -223,7 +228,7 @@ export class FakeCommentRepository implements CommentRepository {
     for (const record of this.comments.values()) {
       if (
         record.postId === postId &&
-        record.origin === 'platform' &&
+        record.origin === CommentOrigin.Platform &&
         !record.deletedAt &&
         (record.externalId === null || !seen.has(record.externalId))
       ) {
@@ -238,13 +243,13 @@ export class FakeCommentRepository implements CommentRepository {
     const candidates = [...this.comments.values()]
       .filter(
         (record) =>
-          record.origin === 'reply' &&
+          record.origin === CommentOrigin.Reply &&
           !record.deletedAt &&
           record.accountId === input.accountId &&
           record.parentCommentId === input.parentCommentId &&
           record.text === input.text &&
-          (record.replyStatus === 'pending' ||
-            record.replyStatus === 'posted') &&
+          (record.replyStatus === ReplyStatus.Pending ||
+            record.replyStatus === ReplyStatus.Posted) &&
           record.createdAt >= input.since,
       )
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
@@ -266,8 +271,8 @@ export class FakeCommentRepository implements CommentRepository {
       platformCreatedAt: null,
       createdAt: this.now().toISOString(),
       metadata: {},
-      origin: 'reply',
-      replyStatus: 'pending',
+      origin: CommentOrigin.Reply,
+      replyStatus: ReplyStatus.Pending,
       deletedAt: null,
     };
     this.comments.set(record.id, record);
@@ -288,7 +293,7 @@ export class FakeCommentRepository implements CommentRepository {
       authorName: input.authorName,
       platformCreatedAt: input.platformCreatedAt,
       metadata: input.metadata,
-      replyStatus: 'posted',
+      replyStatus: ReplyStatus.Posted,
     };
     this.comments.set(id, updated);
     return updated;
@@ -297,6 +302,6 @@ export class FakeCommentRepository implements CommentRepository {
   async markReplyFailed(id: string): Promise<void> {
     const record = this.comments.get(id);
     if (!record) return;
-    this.comments.set(id, { ...record, replyStatus: 'failed' });
+    this.comments.set(id, { ...record, replyStatus: ReplyStatus.Failed });
   }
 }

@@ -1,7 +1,7 @@
 ---
 id: TASK-22
 title: Move origin, reply_status, and other repeated string-literal unions to a single named source
-status: backlog
+status: done
 priority: medium
 depends_on: [TASK-21]
 parent: null
@@ -54,3 +54,26 @@ reusable constructs instead of scattered inline unions.
 - This is a refactor, not a redesign — the *values* and *meaning* of `origin`/`reply_status`/etc. don't
   change, only where they're defined and how consumers reference them.
 - Per the new branch/PR convention, lands as its own `feature/TASK-22-*` branch and PR.
+
+## Result
+
+Chose `const` object + `as const` + derived union type over TS `enum` for `CommentOrigin`/`ReplyStatus`
+(`src/db/comment.repository.ts`) and `AdapterOperation` (`src/platforms/adapter.ts`) — a real `enum`
+generates runtime code and needs unwrapping to satisfy Fastify's JSON-schema `enum: [...]` (wants plain
+strings) and hand-written SQL; the `const`-object members are plain strings usable directly in both.
+`Platform` converted to `export const PLATFORMS = [...] as const` + derived type in `src/domain/types.ts`.
+
+The `Platform` TS-vs-SQL cross-language duplication was **closed, not left out of scope**: a new
+`src/scripts/check-platform-drift.ts`, wired into `pnpm lint`, parses the three `CHECK (platform in (...))`
+lists out of `migrations/0001_init.sql` and fails the gate if any diverges from `PLATFORMS` — run as a
+script (not a vitest test) so it doesn't perturb the test count. Verified live in this gate run:
+`platform drift check passed: all 3 SQL CHECK lists match PLATFORMS (9 platforms)`. ADR 0001 got a status
+addendum closing the gap it had self-flagged (formatting fixed by the orchestrator — a missing blank line
+before `**Date:**`).
+
+Also reached the Swagger response schema's inline platform enum list (`comments.route.ts`) — now references
+`PLATFORMS` directly, one fewer place to drift. `error-response.ts`'s `ErrorCode` union was deliberately
+left untouched — already single-sourced as a type, and outside this task's named scope; flagged for a future
+task rather than scope-creeping into it. No new ADR beyond the 0001 addendum — an implementation-pattern
+choice, not a structural fork. Gate green: `pnpm format && pnpm lint && pnpm typecheck && pnpm test` (102
+tests passing, identical count to before).
