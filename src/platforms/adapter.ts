@@ -1,4 +1,4 @@
-import type { Comment, Platform } from '../domain/types.js';
+import type { AdapterComment, Platform } from '../domain/types.js';
 
 /**
  * The two operations a `PlatformAdapter` exposes; see `capabilities` below. A `const` object + derived
@@ -13,13 +13,6 @@ export const AdapterOperation = {
 
 export type AdapterOperation =
   (typeof AdapterOperation)[keyof typeof AdapterOperation];
-
-/**
- * A comment as an adapter can honestly produce it: no surrogate `id`/`postId` (assigned on persistence),
- * and `parentCommentId` always `null` — only the service can resolve a native parent id to our surrogate
- * id. The native parent id, if any, travels in `metadata.nativeParentId` instead.
- */
-export type AdapterComment = Omit<Comment, 'id' | 'postId'>;
 
 /** Boundary between a platform's native API and the domain model — nothing platform-shaped escapes into services or routes. */
 export interface PlatformAdapter {

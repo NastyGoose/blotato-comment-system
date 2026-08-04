@@ -1,7 +1,7 @@
 ---
 id: TASK-24
 title: Move shared types/interfaces into a dedicated, reusable layer
-status: backlog
+status: done
 priority: medium
 depends_on: [TASK-22, TASK-23]
 parent: null
@@ -54,3 +54,22 @@ repository input type live in `src/db/comment.repository.ts`; `AdapterComment`/`
   TASK-22/23 already required that change (in which case this task just relocates the already-changed type,
   it doesn't re-change it).
 - Per the new branch/PR convention, lands as its own `chore/TASK-24-*` branch and PR.
+
+## Result
+
+Expanded `src/domain/types.ts` as the shared-types home (not a new `src/types/`) — already canonical for
+`Comment`/`Platform`, and the newly-shared types (`CommentRecord`, `PostRecord`, `CommentOrigin`,
+`ReplyStatus`, `AdapterComment`) are all direct siblings/derivatives of `Comment`, one cohesive concept.
+Moved: those five, each used by 2+ layers. Stayed local, each with a stated reason: repository method
+input/option types and the `CommentRepository` port (db-layer-only); `AdapterOperation` and the
+`PlatformAdapter` port (platforms-layer-only); service option/deps types and `CommentService` itself (routes
+consuming it treated as the expected "one layer up" relationship, by symmetry with how the service already
+consumes `CommentRepository`/`PlatformAdapter` as ports); route-local Fastify shapes; `Env`; the Kysely
+`Database` interface; every test-fake's seeding/config shapes. `src/db/database.ts`'s
+`CommentOrigin`/`ReplyStatus` import updated to the new location — no third parallel type definition. No
+dead re-export shims anywhere (verified: no remaining imports of the moved types from their old location).
+
+No new ADR — purely "where does this live," not a structural or behavioral decision (same call as TASK-20).
+**Orchestrator independently verified both gates**: local gate green (102 tests, identical count) and
+`pnpm test:e2e` green (4/4, real dockerized Postgres) — also grepped for stray old-location imports directly
+rather than trusting the subagent's "no dead shims" claim.

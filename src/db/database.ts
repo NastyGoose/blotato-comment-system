@@ -1,6 +1,5 @@
 import type { Generated } from 'kysely';
-import type { Platform } from '../domain/types.js';
-import type { CommentOrigin, ReplyStatus } from './comment.repository.js';
+import type { CommentOrigin, Platform, ReplyStatus } from '../domain/types.js';
 
 /** `social_accounts` (migrations/0001_init.sql) — Kysely's `Generated<T>` marks DB-defaulted columns optional on insert. */
 interface SocialAccountsTable {
@@ -49,8 +48,8 @@ interface CommentsTable {
 
 /**
  * Kysely's table-shape description of the schema in `migrations/`. Column types are kept manifestly
- * consistent with `src/domain/types.ts`'s `Platform` and `comment.repository.ts`'s
- * `CommentOrigin`/`ReplyStatus` (TASK-22) rather than re-declaring parallel string-literal unions here.
+ * consistent with `src/domain/types.ts`'s `Platform`/`CommentOrigin`/`ReplyStatus` (TASK-22/24) rather
+ * than re-declaring parallel string-literal unions here.
  */
 export interface Database {
   social_accounts: SocialAccountsTable;

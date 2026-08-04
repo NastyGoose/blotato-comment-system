@@ -1,13 +1,11 @@
-import type { Platform } from '../domain/types.js';
-import { CommentOrigin, ReplyStatus } from './comment.repository.js';
+import { CommentOrigin, ReplyStatus } from '../domain/types.js';
+import type { CommentRecord, Platform, PostRecord } from '../domain/types.js';
 import type {
-  CommentRecord,
   CommentRepository,
   FindRecentReplyInput,
   InsertPendingReplyInput,
   ListCommentsForPostOptions,
   MarkReplyPostedInput,
-  PostRecord,
   UpsertPlatformCommentInput,
 } from './comment.repository.js';
 

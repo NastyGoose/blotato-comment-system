@@ -1,14 +1,16 @@
-import type {
-  CommentRecord,
-  CommentRepository,
-} from '../db/comment.repository.js';
+import type { CommentRepository } from '../db/comment.repository.js';
 import {
   NotFoundError,
   UnsupportedOperationError,
   ValidationError,
 } from '../domain/errors.js';
-import type { Comment, Platform } from '../domain/types.js';
-import type { AdapterComment, PlatformAdapter } from '../platforms/adapter.js';
+import type {
+  AdapterComment,
+  Comment,
+  CommentRecord,
+  Platform,
+} from '../domain/types.js';
+import type { PlatformAdapter } from '../platforms/adapter.js';
 import { getPlatformAdapter } from '../platforms/registry.js';
 
 /** Exported so the route layer can report the applied default in its pagination envelope without duplicating it. */

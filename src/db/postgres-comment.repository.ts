@@ -1,14 +1,13 @@
 import type { Kysely, Selectable } from 'kysely';
 import { sql } from 'kysely';
-import { CommentOrigin, ReplyStatus } from './comment.repository.js';
+import { CommentOrigin, ReplyStatus } from '../domain/types.js';
+import type { CommentRecord, PostRecord } from '../domain/types.js';
 import type {
-  CommentRecord,
   CommentRepository,
   FindRecentReplyInput,
   InsertPendingReplyInput,
   ListCommentsForPostOptions,
   MarkReplyPostedInput,
-  PostRecord,
   UpsertPlatformCommentInput,
 } from './comment.repository.js';
 import type { Database } from './database.js';

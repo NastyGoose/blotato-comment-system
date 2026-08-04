@@ -1,9 +1,6 @@
 import { NotFoundError } from '../../domain/errors.js';
-import type {
-  AdapterComment,
-  AdapterOperation,
-  PlatformAdapter,
-} from '../adapter.js';
+import type { AdapterComment } from '../../domain/types.js';
+import type { AdapterOperation, PlatformAdapter } from '../adapter.js';
 
 /**
  * X (stubbed): a comment is any reply tweet in the root's conversation, chained via `inReplyToTweetId` —
