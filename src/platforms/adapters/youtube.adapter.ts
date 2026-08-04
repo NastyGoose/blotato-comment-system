@@ -2,11 +2,8 @@ import {
   NotFoundError,
   UnsupportedOperationError,
 } from '../../domain/errors.js';
-import type {
-  AdapterComment,
-  AdapterOperation,
-  PlatformAdapter,
-} from '../adapter.js';
+import type { AdapterComment } from '../../domain/types.js';
+import type { AdapterOperation, PlatformAdapter } from '../adapter.js';
 
 /**
  * YouTube (stubbed): a reply's `parentId` always points at the thread's top-level comment — no replying

@@ -1,10 +1,6 @@
 import { UnsupportedOperationError } from '../../domain/errors.js';
-import type { Platform } from '../../domain/types.js';
-import type {
-  AdapterComment,
-  AdapterOperation,
-  PlatformAdapter,
-} from '../adapter.js';
+import type { AdapterComment, Platform } from '../../domain/types.js';
+import type { AdapterOperation, PlatformAdapter } from '../adapter.js';
 
 export interface FakePlatformAdapterOptions {
   platform: Platform;

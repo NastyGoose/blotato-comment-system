@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { UnsupportedOperationError } from '../../domain/errors.js';
 import { RateLimitedError } from '../../domain/errors.js';
-import type { AdapterComment } from '../adapter.js';
+import type { AdapterComment } from '../../domain/types.js';
 import { FakePlatformAdapter } from './fake.adapter.js';
 
 const sampleComment: AdapterComment = {

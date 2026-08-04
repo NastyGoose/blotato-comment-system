@@ -6,7 +6,7 @@ import {
   UpstreamPlatformError,
   ValidationError,
 } from '../domain/errors.js';
-import type { AdapterComment } from '../platforms/adapter.js';
+import type { AdapterComment } from '../domain/types.js';
 import { FakePlatformAdapter } from '../platforms/adapters/fake.adapter.js';
 import { createCommentService } from './comment.service.js';
 
