@@ -11,6 +11,9 @@ dependencies:
   '@fastify/swagger-ui':
     specifier: ^6.1.1
     version: 6.1.1
+  dotenv:
+    specifier: ^17.4.2
+    version: 17.4.2
   fastify:
     specifier: ^5.1.0
     version: 5.11.2
@@ -1095,6 +1098,11 @@ packages:
   /dequal@2.0.3:
     resolution: {integrity: sha512-0je+qPKHEMohvfRTCEo3CrPG6cAzAYgmzKyxRiYSSDkS6eGJdyVJm7WaYA5ECaAD9wLB2T4EEeymA5aFVcYXCA==}
     engines: {node: '>=6'}
+    dev: false
+
+  /dotenv@17.4.2:
+    resolution: {integrity: sha512-nI4U3TottKAcAD9LLud4Cb7b2QztQMUEfHbvhTH09bqXTxnSie8WnjPALV/WMCrJZ6UV/qHJ6L03OqO3LcdYZw==}
+    engines: {node: '>=12'}
     dev: false
 
   /end-of-stream@1.4.5:
